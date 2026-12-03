@@ -1,0 +1,64 @@
+@import 'tailwindcss';
+
+/* Gold Lake Robotics palette. --gold is for fills and borders; --gold-text is for text and focus. */
+:root {
+  color-scheme: light;
+  --page: #faf9f6;
+  --panel: #f2efe8;
+  --ink: #1c1b19;
+  --muted-ink: #58544b;
+  --line: #ddd8cc;
+  --gold: #b3964f;
+  --gold-text: #6b5620;
+  --on-gold: #1c1b19;
+}
+:root.dark {
+  color-scheme: dark;
+  --page: #151412;
+  --panel: #1e1c19;
+  --ink: #ebe8e1;
+  --muted-ink: #aaa497;
+  --line: #36332d;
+  --gold: #b99d58;
+  --gold-text: #d6b970;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted-ink);
+  --color-line: var(--line);
+  --color-gold: var(--gold);
+  --color-gold-text: var(--gold-text);
+  --color-on-gold: var(--on-gold);
+}
+
+@layer base {
+  body {
+    @apply bg-page text-sm text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--gold-text);
+    outline-offset: 2px;
+  }
+  input[type='radio'] {
+    accent-color: var(--gold);
+  }
+}
+
+@layer components {
+  .page-title { @apply mb-4 text-xl font-semibold; }
+  .section { @apply mb-5 border-t border-line pt-3; }
+  .section-title { @apply mb-2 text-sm font-semibold; }
+  .link { @apply text-gold-text underline underline-offset-2; }
+  .nav-link { @apply flex items-center gap-2 rounded border-l-2 border-transparent px-2 py-2 hover:bg-page; }
+  .nav-link[aria-current='page'] { @apply border-gold bg-page font-semibold; }
+  .button { @apply cursor-pointer rounded border border-line px-3 py-1.5; }
+  .button-primary { @apply border-gold bg-gold text-on-gold; }
+  .icon-button { @apply cursor-pointer rounded p-2; }
+  .skip-link { @apply sr-only focus:not-sr-only focus:absolute focus:z-10 focus:m-2 focus:rounded focus:bg-panel focus:px-3 focus:py-2; }
+  .drawer { @apply m-0 h-dvh max-h-none w-64 border-r border-line bg-panel text-ink backdrop:bg-black/50; }
+  .toast { @apply fixed inset-x-4 bottom-4 flex flex-wrap items-center justify-between gap-3 rounded border border-gold bg-panel p-3 shadow-lg sm:left-auto sm:w-96; }
+}
