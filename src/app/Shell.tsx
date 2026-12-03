@@ -1,25 +1,29 @@
-import { House, Menu, Settings, X } from 'lucide-react'
+import { Bot, Menu, Settings, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router'
+import { Link, Outlet, useLocation } from 'react-router'
 import { Logo } from '../components/Logo'
 import { UpdateNotice } from '../components/UpdateNotice'
+import { DbGate } from './DbGate'
 
 // Only finished pages are listed (SPECIFICATION.md section 3).
 const NAV = [
-  { to: '/', label: 'Home', icon: House },
+  { to: '/', label: 'Robots', icon: Bot },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
 function Navigation() {
+  const { pathname } = useLocation()
+  // A robot's workspace belongs to Robots.
+  const current = pathname.startsWith('/robots/') ? '/' : pathname
   return (
     <nav aria-label="Main">
       <ul className="space-y-0.5">
         {NAV.map(({ to, label, icon: Icon }) => (
           <li key={to}>
-            <NavLink to={to} end={to === '/'} className="nav-link">
+            <Link to={to} className="nav-link" aria-current={to === current ? 'page' : undefined}>
               <Icon aria-hidden size={16} />
               {label}
-            </NavLink>
+            </Link>
           </li>
         ))}
       </ul>
@@ -74,7 +78,9 @@ export function Shell() {
 
       <main ref={main} tabIndex={-1} className="min-w-0 flex-1 px-4 py-5 outline-none md:px-8">
         <div className="max-w-3xl">
-          <Outlet />
+          <DbGate>
+            <Outlet />
+          </DbGate>
         </div>
       </main>
 

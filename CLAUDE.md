@@ -11,7 +11,7 @@
 
 ## Golden Workshop
 - `docs/SPECIFICATION.md` is authoritative; change it before changing behaviour. Read only the sections you need.
-- One milestone at a time (`PROGRESS.md`). Finish with `npm run check`, a look in a real browser, updates to PROGRESS.md and CHANGELOG.md, and one commit.
+- One milestone at a time (`PROGRESS.md`); start the next only with approval. To finish: `npm run check`, update PROGRESS.md and CHANGELOG.md, commit and push `main`, confirm GitHub Actions passes and the live site updated, test the new features in a real browser, report.
 - No placeholder pages, invented component data or unneeded dependencies.
 - Layout: `src/app` (shell, routing, theme), `src/pages`, `src/components`; add `domain/` (pure), `data/`, `features/`, `library/` as spec section 2 requires.
 - PROGRESS.md replaces `.token-harness/STATE.md`.

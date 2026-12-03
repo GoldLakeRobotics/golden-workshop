@@ -1,4 +1,5 @@
 import { useRegisterSW } from 'virtual:pwa-register/react'
+import { flushPendingSaves } from '../data/pendingSaves'
 import { UpdateBanner } from './UpdateBanner'
 
 /** Connects the service worker to the banner. Never reloads without a click. */
@@ -13,7 +14,7 @@ export function UpdateNotice() {
     <UpdateBanner
       updateAvailable={needRefresh}
       offlineReady={offlineReady}
-      onUpdate={() => void updateServiceWorker(true)}
+      onUpdate={() => void flushPendingSaves().then(() => updateServiceWorker(true))}
       onDismiss={() => {
         setNeedRefresh(false)
         setOfflineReady(false)

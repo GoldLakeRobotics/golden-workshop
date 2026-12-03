@@ -24,7 +24,7 @@ It **replaces Golden Calculator**, reusing calculation logic and tests where the
 
 | Area | Choice |
 |---|---|
-| UI | React, TypeScript, Vite, Tailwind, shadcn/ui (only components used), Lucide |
+| UI | React, TypeScript, Vite, Tailwind, Lucide. Native elements first; shadcn/ui only where they fall short |
 | Routing | React Router with hash routing (`/#/robots/:id`) so refresh and deep links work on Pages |
 | Data | IndexedDB through Dexie; Zod at every boundary (import, bundled library, migration output) |
 | Tables | TanStack Table for BOM and Parts (tree, sorting, column visibility) |
@@ -376,11 +376,11 @@ Large, so built as milestones that each run and deploy:
 | # | Milestone |
 |---|---|
 | 1.1 | Repository, licence, CI, Pages deploy, shell, routing, themes, PWA skeleton |
-| 1.2 | Units and money domain code; database, migration framework; robot management |
-| 1.3 | Workspace backup and restore (early, so real data is safe from here) |
+| 1.2 | Units and money domain code; database, migration framework; robot management, weight classes, workspace with Overview and Notes |
+| 1.3 | Workspace backup and restore (early, so real data is safe from here), safety snapshots, cover images |
 | 1.4 | Component library: schema, validation, seed data, own components, `.gparts` |
 | 1.5 | Hierarchical BOM: tree, quantities, optional, alternatives, snapshots, undo |
-| 1.6 | Weight, then cost and purchases, overview |
+| 1.6 | Weight (measured weight, reserves), then cost, purchases and manual exchange rates, overview |
 | 1.7 | `.grobot`, CSV, basic revisions |
 | 1.8 | Offline and update hardening, mobile pass, privacy page, release |
 

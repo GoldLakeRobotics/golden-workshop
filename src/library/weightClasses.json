@@ -1,0 +1,11 @@
+[
+  { "id": "fairy", "name": "Fairyweight (150 g)", "limitKg": 0.15 },
+  { "id": "ant", "name": "Antweight (1 lb)", "limitKg": 0.45359237 },
+  { "id": "beetle", "name": "Beetleweight (3 lb)", "limitKg": 1.36077711 },
+  { "id": "feather", "name": "Featherweight (30 lb)", "limitKg": 13.6077711 },
+  { "id": "light", "name": "Lightweight (60 lb)", "limitKg": 27.2155422 },
+  { "id": "middle", "name": "Middleweight (120 lb)", "limitKg": 54.4310844 },
+  { "id": "heavy", "name": "Heavyweight (220 lb)", "limitKg": 99.7903214 },
+  { "id": "bb250", "name": "BattleBots heavyweight (250 lb)", "limitKg": 113.398093 },
+  { "id": "super", "name": "Super heavyweight (340 lb)", "limitKg": 154.221 }
+]

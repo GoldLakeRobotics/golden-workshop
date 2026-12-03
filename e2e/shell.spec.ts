@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 
 const ROUTES = [
-  { hash: '', heading: 'Golden Workshop' },
+  { hash: '', heading: 'Robots' },
   { hash: '#/settings', heading: 'Settings' },
   { hash: '#/nope', heading: 'Page not found' },
 ]
@@ -127,7 +127,7 @@ test('offers an update and waits for the user', async ({ page }) => {
     const reloaded = page.waitForEvent('load')
     await page.getByRole('button', { name: 'Update and reload' }).click()
     await reloaded
-    await expect(heading(page, 'Golden Workshop')).toBeVisible()
+    await expect(heading(page, 'Robots')).toBeVisible()
     await expect(page.getByText('A new version is available.')).toBeHidden()
   } finally {
     writeFileSync(file, original)

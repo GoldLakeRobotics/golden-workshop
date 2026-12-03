@@ -1,5 +1,6 @@
 import { APP_NAME, APP_VERSION, COPYRIGHT_HOLDER, ORGANISATION } from '../app/config'
 import type { ThemePreference } from '../app/theme'
+import { DataSettings } from './DataSettings'
 
 const THEMES: { value: ThemePreference; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -16,6 +17,8 @@ export function Settings({ theme, onThemeChange }: Props) {
   return (
     <>
       <h1 className="page-title">Settings</h1>
+
+      <DataSettings />
 
       {/* The border sits on a wrapper: a legend would otherwise straddle it. */}
       <div className="section">

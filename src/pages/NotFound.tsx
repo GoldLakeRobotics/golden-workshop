@@ -5,7 +5,7 @@ export function NotFound() {
     <>
       <h1 className="page-title">Page not found</h1>
       <Link className="link" to="/">
-        Go to the home page
+        Go to your robots
       </Link>
     </>
   )

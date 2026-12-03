@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* The theme is a class on <html>, so dark: variants must follow it rather than the system. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Gold Lake Robotics palette. --gold is for fills and borders; --gold-text is for text and focus. */
 :root {
   color-scheme: light;
@@ -49,13 +52,22 @@
 }
 
 @layer components {
+  .field { @apply mb-3 flex flex-col gap-1; }
+  .input { @apply rounded border border-line bg-page px-2 py-1.5; }
+  .input[aria-invalid='true'] { @apply border-red-600; }
+  .error { @apply text-red-700 dark:text-red-400; }
+  .notice { @apply mb-3 flex flex-wrap items-center justify-between gap-3 rounded border border-gold bg-panel p-3; }
+  .modal { @apply m-auto max-h-[90dvh] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded border border-line bg-panel p-4 text-ink backdrop:bg-black/50; }
+  .tabs { @apply mb-3 flex gap-1 border-b border-line; }
+  .tab { @apply -mb-px cursor-pointer border-b-2 border-transparent px-3 py-1.5; }
+  .tab[aria-pressed='true'], .tab[aria-current='page'] { @apply border-gold font-semibold; }
   .page-title { @apply mb-4 text-xl font-semibold; }
   .section { @apply mb-5 border-t border-line pt-3; }
   .section-title { @apply mb-2 text-sm font-semibold; }
   .link { @apply text-gold-text underline underline-offset-2; }
   .nav-link { @apply flex items-center gap-2 rounded border-l-2 border-transparent px-2 py-2 hover:bg-page; }
   .nav-link[aria-current='page'] { @apply border-gold bg-page font-semibold; }
-  .button { @apply cursor-pointer rounded border border-line px-3 py-1.5; }
+  .button { @apply cursor-pointer rounded border border-line px-3 py-1.5 disabled:cursor-default disabled:opacity-60; }
   .button-primary { @apply border-gold bg-gold text-on-gold; }
   .icon-button { @apply cursor-pointer rounded p-2; }
   .skip-link { @apply sr-only focus:not-sr-only focus:absolute focus:z-10 focus:m-2 focus:rounded focus:bg-panel focus:px-3 focus:py-2; }
