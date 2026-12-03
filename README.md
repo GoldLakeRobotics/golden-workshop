@@ -29,13 +29,9 @@ npm run check                     # types, lint, unit tests, build, browser test
 
 ## Deploy
 
-`.github/workflows/ci.yml` checks every pull request and deploys `main` to GitHub Pages.
+Live at https://goldlakerobotics.github.io/golden-workshop/. `.github/workflows/ci.yml` checks every pull request and deploys `main` to GitHub Pages.
 
-1. Create the `golden-workshop` repository in the Gold Lake Robotics organisation (free plans need it to be public for Pages).
-2. In Settings → Pages, set the source to **GitHub Actions**.
-3. Push `main`.
-
-CI sets the subpath from the repository name. To build for another path, set `BASE_PATH` (for example `/my-fork/`); in Git Bash also set `MSYS_NO_PATHCONV=1`.
+For a fork, set Settings → Pages → Source to **GitHub Actions**. CI sets the subpath from the repository name. To build for another path locally, set `BASE_PATH` (for example `/my-fork/`); in Git Bash also set `MSYS_NO_PATHCONV=1`.
 
 ## Icons
 
