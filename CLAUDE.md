@@ -13,5 +13,6 @@
 - `docs/SPECIFICATION.md` is authoritative; change it before changing behaviour. Read only the sections you need.
 - One milestone at a time (`PROGRESS.md`); start the next only with approval. To finish: `npm run check`, update PROGRESS.md and CHANGELOG.md, commit and push `main`, confirm GitHub Actions passes and the live site updated, test the new features in a real browser, report.
 - No placeholder pages, invented component data or unneeded dependencies.
-- Layout: `src/app` (shell, routing, theme), `src/pages`, `src/components`; add `domain/` (pure), `data/`, `features/`, `library/` as spec section 2 requires.
+- Layout: `src/app` (shell, routing, theme), `src/pages`, `src/components`; add `domain/` (pure), `data/`, `cloud/`, `features/`, plus root `db/` and `functions/`, as spec section 2 requires.
+- Backend is Neon only (spec sections 20–28). Check current Neon docs before cloud work. The repo is public: no secrets, connection strings or user data.
 - PROGRESS.md replaces `.token-harness/STATE.md`.

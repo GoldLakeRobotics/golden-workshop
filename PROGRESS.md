@@ -5,9 +5,11 @@
 - **Hosting** (2026-12-03): https://github.com/GoldLakeRobotics/golden-workshop, live at https://goldlakerobotics.github.io/golden-workshop/. Pushing `main` deploys.
 - **1.2 Robots** (2026-12-03): mass and length units, money, Dexie database (schema 1) with migrations, robot management, weight classes, Overview and Notes.
 - **1.3 Backup** (2026-12-05): database schema 2, `.gworkshop` export and restore, safety copies, backup reminder, storage status, cover images.
+- **1.4 Neon proof of concept** (2026-12-05): spec 3.1; throwaway code in `poc/`; development project only. App unchanged.
 
 ## Next
-- **1.4** (needs approval): component library (schema, validation, seed data, own components, `.gparts`).
+- **Waiting for the owner:** real iPhone/Safari test, O14 (authentication), O15 (hosting), O16 (domain). Steps in [docs/POC-1.4.md](docs/POC-1.4.md).
+- **1.5** (needs approval): database foundation. The component library is 1.9.
 
 ## Decisions
 - Schema changes: append to `MIGRATIONS` in `src/data/db.ts`, add a fixture (`tests/fixtures-v*.ts`); never edit released ones. A safety copy is taken inside every upgrade.

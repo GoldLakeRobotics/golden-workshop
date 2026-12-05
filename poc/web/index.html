@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Golden Workshop sign-in test</title>
+<style>body{font:16px system-ui;margin:1rem;max-width:40rem}button,select{font:inherit;padding:.5rem;margin:.25rem 0}pre{white-space:pre-wrap;background:#8882;padding:.5rem}</style>
+<h1>Sign-in test</h1>
+<p>Test data only. Never use a real password.</p>
+<select id="mode"><option value="managed">1. Neon managed auth (cookie)</option><option value="proxy">1b. Neon managed auth through our server (cookie)</option><option value="cookie">2. Self-hosted auth (cookie)</option><option value="bearer">3. Self-hosted auth (token)</option></select><br>
+<button id="register">Register a throwaway account</button>
+<button id="check">Check session</button>
+<button id="reload">Reload page</button>
+<button id="out">Sign out</button>
+<pre id="log"></pre>
+<script>
+const config = __CONFIG__
+const $ = (id) => document.getElementById(id)
+const log = (text) => { $('log').textContent += text + '\n' }
+const mode = () => $('mode').value
+$('mode').value = localStorage.getItem('mode') || 'managed'
+const managed = () => mode() === 'managed' || mode() === 'proxy'
+const base = () => mode() === 'managed' ? config.auth : config.api + (mode() === 'proxy' ? '/managed' : '/api/auth')
+const authHeaders = () => mode() === 'bearer' && localStorage.getItem('token') ? { Authorization: 'Bearer ' + localStorage.getItem('token') } : {}
+const credentials = () => mode() === 'bearer' ? 'omit' : 'include'
+async function auth(path, body) {
+  const r = await fetch(base() + path, { method: body ? 'POST' : 'GET', credentials: credentials(),
+    headers: { ...authHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) })
+  if (mode() === 'bearer' && r.headers.get('set-auth-token')) localStorage.setItem('token', r.headers.get('set-auth-token'))
+  return r
+}
+// A local record that must survive whether or not the server can be reached.
+function local(value) {
+  return new Promise((done, fail) => {
+    const open = indexedDB.open('gw-poc', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('kv')
+    open.onerror = () => fail(open.error)
+    open.onsuccess = () => {
+      const tx = open.result.transaction('kv', 'readwrite')
+      const store = tx.objectStore('kv')
+      if (value) store.put(value, 'note')
+      const get = store.get('note')
+      tx.oncomplete = () => done(get.result)
+    }
+  })
+}
+async function check() {
+  try {
+    let headers = authHeaders()
+    if (managed()) {
+      const t = await auth('/token')
+      if (!t.ok) return log('SIGNED OUT (managed, ' + t.status + ')')
+      headers = { Authorization: 'Bearer ' + (await t.json()).token }
+    }
+    const r = await fetch(config.api + '/v1/me', { headers, credentials: mode() === 'cookie' ? 'include' : 'omit' })
+    if (!r.ok) return log('SIGNED OUT (' + mode() + ', ' + r.status + ')')
+    const me = await r.json()
+    log('SIGNED IN (' + mode() + ') account status: ' + me.status)
+  } catch (e) { log('SERVER UNREACHABLE: ' + e.message) }
+  finally { log('Local record: ' + (await local() ?? 'none yet')) }
+}
+$('register').onclick = async () => {
+  try {
+    await local('saved ' + new Date().toISOString())
+    const id = Math.random().toString(36).slice(2, 10)
+    const r = await auth('/sign-up/email', { email: 'poc-' + id + '@example.com', password: 'Throwaway-' + id + id, name: 'Test' })
+    log('Register: ' + r.status)
+    await check()
+  } catch (e) { log('Register failed: ' + e.message) }
+}
+$('check').onclick = check
+$('reload').onclick = () => location.reload()
+$('out').onclick = async () => { await auth('/sign-out', {}); localStorage.removeItem('token'); await check() }
+$('mode').onchange = () => { localStorage.setItem('mode', mode()); localStorage.removeItem('token'); check() }
+log(location.origin + '\n' + navigator.userAgent)
+check()
+</script>

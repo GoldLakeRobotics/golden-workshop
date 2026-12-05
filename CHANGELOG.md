@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- No change to the app. Added the Neon backend plan and a throwaway proof of concept (`docs/POC-1.4.md`).
+
 ## 0.3.0 (2026-12-05)
 
 - Download your whole workspace as a backup file and restore it here or on another device.

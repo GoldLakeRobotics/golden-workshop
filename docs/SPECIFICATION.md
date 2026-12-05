@@ -1,8 +1,8 @@
 # Golden Workshop: Specification
 
-Version 2.1, 2026-12-03. **This is the single source of truth for development.** Change it before changing behaviour. Progress is tracked in [PROGRESS.md](../PROGRESS.md).
+Version 3.1, 2026-12-05. Direction approved; O14–O16 (section 19) are open. **This is the single source of truth for development.** Change it before changing behaviour. Progress is tracked in [PROGRESS.md](../PROGRESS.md).
 
-Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions
+Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions · 20 Cloud platform · 21 Cloud data model · 22 Accounts and authorization · 23 Offline cache and sync · 24 Moving local data · 25 Object storage · 26 Security and testing · 27 Cost and usage limits · 28 Neon setup
 
 ---
 
@@ -12,11 +12,13 @@ Golden Workshop is a free, open-source combat robot engineering and management a
 
 It **replaces Golden Calculator**, reusing calculation logic and tests where they hold up, not its interface or architecture.
 
-**Always true:** free and open source; hosted entirely on GitHub Pages; fully client-side; works offline after first load; no account, backend, external service, API key or telemetry.
+**Always true:** free and open source; the frontend is static files on GitHub Pages; the app is fully usable without an account, with data on the device; an account adds sync, other devices and sharing; projects are private by default; offline editing keeps working; `.gworkshop` export is always available; no telemetry; no secret ever reaches the browser. The only backend provider is Neon (section 20).
+
 
 **Priority order:** 1. data safety, 2. BOM, weight and cost, 3. calculators, 4. inventory and purchasing, 5. everything else.
 
-**Not planned:** cloud sync, real-time collaboration, CAD integration (links only), live prices, stock or exchange rates, CAD file attachments, localisation.
+**Not planned:** live co-editing (shared workspaces sync; they do not stream cursors or keystrokes), CAD integration (links only), live prices, stock or exchange rates, CAD file attachments, localisation, payments.
+
 
 **Later, with no placeholder UI or tables now:** detailed revision comparison, competitions, maintenance logs, fight records, repair history, event packing lists, spare planning, build checklists, design notebooks. Versioned migrations are the extension mechanism.
 
@@ -26,27 +28,48 @@ It **replaces Golden Calculator**, reusing calculation logic and tests where the
 |---|---|
 | UI | React, TypeScript, Vite, Tailwind, Lucide. Native elements first; shadcn/ui only where they fall short |
 | Routing | React Router with hash routing (`/#/robots/:id`) so refresh and deep links work on Pages |
-| Data | IndexedDB through Dexie; Zod at every boundary (import, bundled library, migration output) |
-| Tables | TanStack Table for BOM and Parts (tree, sorting, column visibility) |
-| CSV | Papa Parse |
-| Charts | Recharts, added in Phase 2 or when first needed, loaded lazily. Weight distribution in Phase 1 uses simple bars |
+| Device data | IndexedDB through Dexie. **The UI reads and writes only here**; sync moves changes to and from Neon in the background |
+| Cloud data | Neon Lakebase Postgres, authoritative for synced workspaces and the official library |
+| Accounts | Neon Managed Better Auth |
+| Database access | **Only through our Neon Functions.** The browser never reaches the database or the Data API; row-level security applies behind the function (20.3) |
+| Server code | One Neon Function `api`: sign-in forwarding, data, images, administration, account deletion |
+| Files | Neon Object Storage, one private bucket |
+| Validation | Zod at every boundary: import, server responses, library data, migration output. Database constraints repeat the essential rules |
+| Tables, CSV, charts | TanStack Table, Papa Parse; Recharts when first needed, loaded lazily |
 | Offline | Vite PWA, prompt-to-update, never a silent reload |
-| Tests | Vitest, Playwright |
+| Tests | Vitest, Playwright, database policy tests |
 | State | Dexie live queries and component state; no global state library |
 
+```
+Browser (static app from GitHub Pages)
+  UI ── repositories ── Dexie (one database per workspace)
+                           │
+                        sync engine ── HTTPS + session cookie
+                           │
+   ┌───────────────────────┼─────────────────────────┐  Neon project, one region
+   │  Function ── Auth (sessions)                    │
+   │     ├────── Postgres (restricted role, RLS)     │
+   │     └────── Object Storage                      │
+   └─────────────────────────────────────────────────┘
+```
+
 **Layers**
-- `domain/`: pure functions (units, roll-ups, cost, calculators). Imports neither React nor Dexie.
+- `domain/`: pure functions (units, roll-ups, cost, calculators). Imports neither React, Dexie nor Neon.
 - `data/`: Dexie schema, migrations, repositories, import/export.
-- `features/`: pages.
-- `library/`: bundled component, preset and material JSON.
+- `cloud/`: Neon client, authentication, sync, uploads. The only code that talks to Neon.
+- `features/`, `pages/`: screens.
+- `db/` (repository root): SQL migrations, policies, library seed files.
+- `functions/` (repository root): the Neon Function.
+- `poc/`: throwaway code from milestone 1.4; not part of the app or its build.
 
 **Hosting**
-- GitHub Pages under the Gold Lake Robotics organisation, repository `golden-workshop`. No custom domain.
-- One build-time base path feeds Vite `base`, the PWA manifest (`start_url`, `scope`) and the service worker.
-- All Pages sites of one account share an origin, so storage and quota are shared with them. Use a uniquely named database.
-- Changing account name or domain later leaves users' data at the old address. Treat the URL as permanent after first release.
+- Source, tests and deployment stay on GitHub (`golden-workshop`, Gold Lake Robotics). The frontend is on GitHub Pages now; moving it to Cloudflare Pages as **static hosting only** (no Pages Functions or Workers) is recommended and awaits O15.
+- One build-time base path feeds Vite `base`, the PWA manifest and the service worker.
+- All Pages sites of one account share an **origin**: they share browser storage and, once accounts exist, would be able to use a signed-in user's session. Public accounts launch only on a dedicated custom subdomain, with the API on a sibling subdomain (O9, O16).
+- Moving to another address leaves device-only data at the old one. Any move happens before accounts launch, with an export prompt.
 
-**CI/CD (GitHub Actions).** Pull requests: type-check, lint, unit tests, library validation, build, Playwright against the built app under the subpath. `main`: the same, then deploy. A failure blocks deployment.
+**CI/CD (GitHub Actions).** Pull requests: type-check, lint, unit tests, validation, build, Playwright; database and policy tests on a temporary Neon branch of the development project (not for forks, which get no secrets). `main`: the same, then database migrations (production, with manual approval), Function deploy, Pages deploy. Any failure stops the later steps. Migrations are backward compatible with the previous app version, because cached apps keep running.
+
 
 ## 3. Interface
 
@@ -68,6 +91,7 @@ It **replaces Golden Calculator**, reusing calculation logic and tests where the
 | `/parts`, `/parts/:id` | Parts | One library, official and own, search, filters, detail, "used in" | 1 |
 | `/calculators/...` | Calculators | Drivetrain, Mechanism, Battery, Material weight, Manufacturing cost | 2 |
 | `/inventory` | Inventory | Stock and shopping lists | 3 |
+| `/account` | Account | Register, sign in and out, workspaces, sync status, delete account | 1 |
 | `/settings` | Settings | Units, currency, theme, presets, storage, backup/restore, privacy, licences, version | 1 |
 
 There is no separate Dashboard: the Robots page does that job. Unfinished pages do not appear in navigation.
@@ -79,7 +103,7 @@ There is no separate Dashboard: the Robots page does that job. Unfinished pages 
 3. **Money** is an integer count of minor units plus an ISO 4217 code; entered amounts and pack prices are stored this way. Derived unit costs (pack price ÷ units) are not stored and are rounded only for display and on final totals.
 4. **Currencies** are totalled separately. Users may enter optional manual exchange rates to the base currency; converted totals are labelled with the rate date. Unconverted amounts are never silently dropped. Default currency comes from the browser locale and is editable.
 5. **Snapshots.** A BOM line copies the component's name, part number, mass, price and specs. Library changes never alter a robot until the user chooses "Update from library" and reviews a diff. User edits and measurements are kept.
-6. **IDs.** Official: permanent readable IDs (`gl:motor/<manufacturer>-<part>`). User records: UUIDs. Never reused.
+6. **IDs.** Official: permanent readable IDs (`gl:motor/<manufacturer>-<part>`). User records: UUIDs created on the device. Never reused. In the cloud a record is identified by workspace and ID together.
 7. **Deletion.** Robots and user components go to Trash. BOM edits and deletions have undo. Permanent deletion needs confirmation.
 8. **Derived values** (totals, shortfalls, calculator results) are computed, not stored. Revisions are the exception: they freeze their data.
 9. **Per unit or batch total.** Every stored mass or cost is one or the other, and its name says which. *Per-unit* values (`estimatedMassKg`, `measuredMassKg`, unit cost) describe one instance of a line and are multiplied by quantity exactly once, in the roll-up. *Batch totals* (`amountPaid`, `linePaidTotal`, manufacturing batch total, reserves, measured robot weight) are never multiplied. A pack price is converted to a unit cost before any roll-up. Fields never store a unit value already multiplied by quantity.
@@ -103,7 +127,7 @@ All records have `id`, `createdAt`, `updatedAt`.
 | `presets` | kind (printer, machine, supplier, material price), name, values | 2 |
 | `inventory` | see section 12 | 3 |
 
-Official components, weight class presets and materials are bundled read-only JSON, not database rows.
+This table describes the records on the device. Section 21 gives their cloud form. Weight class presets stay bundled; official components and materials are held in Neon and cached on the device.
 
 **`bomItems` fields**
 
@@ -182,7 +206,7 @@ Reserves cover items **not** listed in the BOM; the UI says so to prevent double
 
 ## 9. Component library
 
-One library used by BOMs and calculators, with two sources shown together: **official** (bundled, read-only, contributed by pull request) and **mine** (editable, exportable). "Copy and modify" turns an official entry into one of mine.
+One library used by BOMs and calculators, with two sources shown together: **official** (held in Neon, publicly readable, writable only by administrators, cached for offline use) and **mine** (private to the workspace, editable, exportable). "Copy and modify" turns an official entry into one of mine.
 
 **Shared fields:** id, schemaVersion, category, manufacturer, name, partNumber, massKg?, price? {amount, currency, unitsPerPack, asOf}, productUrl?, source {url or description, retrievedOn}, revision {number, date, note}, status (active, discontinued), specs, attributes[].
 
@@ -209,9 +233,13 @@ Any component may have custom attributes, so nothing is forced into a category. 
 
 **Official entry rules:** a cited source is required; unknown values are omitted, never estimated or invented; user friction estimates are not official data. CI validates schema, unique IDs, units, URLs and source.
 
+**Maintenance:** until an administration screen exists, entries are reviewed seed files in the repository (`db/seed/library/`) that CI validates and applies to Neon. Community submissions and approval are later work and get no tables now.
+
+**Offline:** the app downloads the library when its version number changes, checking at most once a day or on request. Before the first successful download the Parts page says the official library is not available yet; own components work.
+
 **Seed library:** small and checked. A few motors, ESCs, batteries, wheels, bearings, common fasteners, receivers and common materials (aluminium alloys, steels, titanium, UHMW, polycarbonate, PLA, PETG, TPU, nylon) that the maintainer can verify. Quality over count.
 
-**Library updates** change only bundled data. Removed entries are marked discontinued, not deleted. Copies of mine and BOM snapshots are untouched.
+**Library updates** change only official data. Removed entries are marked discontinued, not deleted. Copies of mine and BOM snapshots are untouched.
 
 ## 10. Calculators (Phase 2)
 
@@ -355,47 +383,52 @@ Envelope: `{ format, formatVersion, appVersion, exportedAt, data }`, UTF-8 JSON,
 
 **Backup files** are limited to 256 MB; images to 1.5 MB each. Unknown fields are rejected rather than silently dropped.
 
-**Restore** replaces the whole workspace (data, settings, theme and images), after offering a download and taking a snapshot. Safety copies can be restored or downloaded from Settings. Merging uses `.grobot` and `.gparts`. Validate content rather than relying on the file picker's extension filter (iOS may block unknown extensions).
+**Restore** replaces the whole workspace (data, settings, theme and images), after offering a download and taking a snapshot. This applies to the device workspace. A cloud workspace is never replaced by a restore: a backup is restored **into a new cloud workspace** (section 24), so one person cannot erase a shared one. Safety copies can be restored or downloaded from Settings. Merging uses `.grobot` and `.gparts`. Validate content rather than relying on the file picker's extension filter (iOS may block unknown extensions).
 
 ## 14. Durability, offline and privacy
 
-- Autosave on field commit; visible error if a write fails, including quota.
+- Autosave on field commit to the device; visible error if a write fails, including quota. Sync is separate and its state is always visible for cloud workspaces (synced, waiting, offline, signed out, conflict, error).
 - **Bounded copies:** safety snapshots hold the live tables and revisions, never other snapshots; images are referenced, not copied, and kept while referenced. Only the last 5 snapshots are kept. Backups exclude the snapshots table. Revisions never contain revisions. If a safety snapshot cannot be written, stop and ask the user to download a backup first; only after that download may they restore without one.
 - Request persistent storage and show the result.
-- Show backup age and a gentle reminder (never backed up, or changes and a week since the last download). Browsers can evict site data (notably Safari for rarely used, uninstalled sites), and clearing browsing data removes everything.
-- Versioned Dexie migrations, tested from a fixture of every released version. Released versions are never edited.
-- Handle a second open tab during upgrade, and an older cached app meeting a newer database (ask to update; never reset).
-- Service worker precaches all app assets, fonts, icons and library data. No CDN. Product, CAD and supplier links are ordinary links that need a connection.
+- Show backup age and a gentle reminder. Browsers can evict site data (notably Safari for rarely used, uninstalled sites), and clearing browsing data removes everything on the device. Cloud sync reduces this risk but is not a backup of mistakes: keep exporting.
+- Versioned Dexie migrations, tested from a fixture of every released version. Released versions are never edited. The same applies to SQL migrations.
+- Handle a second open tab during upgrade, and an older cached app meeting a newer database or server (ask to update; never reset, and never push with an outdated schema).
+- Service worker precaches app assets only. It never caches API, auth or storage responses. No CDN.
 - Update notice; the user chooses when to reload, and pending edits are saved first.
-- "Where is my data?" page: stored in this browser only; export to back up or move. GitHub receives ordinary hosting logs; the app sends no user data.
+- "Where is my data?" page: without an account, in this browser only. With one, also in Neon (region named). States what is stored (email, name, content, images), that GitHub and Neon keep ordinary service logs, how to export and delete, and that data on the device is not encrypted by the app.
+
 
 ## 15. Roadmap
 
-### Phase 1: core application (first public release)
+Each milestone runs, deploys and needs approval before the next. 1.1–1.3 are complete and are kept.
 
-Large, so built as milestones that each run and deploy:
+### Phase 1: core application
 
-| # | Milestone |
-|---|---|
-| 1.1 | Repository, licence, CI, Pages deploy, shell, routing, themes, PWA skeleton |
-| 1.2 | Units and money domain code; database, migration framework; robot management, weight classes, workspace with Overview and Notes |
-| 1.3 | Workspace backup and restore (early, so real data is safe from here), safety snapshots, cover images |
-| 1.4 | Component library: schema, validation, seed data, own components, `.gparts` |
-| 1.5 | Hierarchical BOM: tree, quantities, optional, alternatives, snapshots, undo |
-| 1.6 | Weight (measured weight, reserves), then cost, purchases and manual exchange rates, overview |
-| 1.7 | `.grobot`, CSV, basic revisions |
-| 1.8 | Offline and update hardening, mobile pass, privacy page, release |
+| # | Milestone | Done when |
+|---|---|---|
+| 1.1–1.3 | Foundation, robots, backup and images (**done**) | |
+| 1.4 | Neon proof of concept (**done**; [results](POC-1.4.md)). Open: real Safari and iPhone, custom domain, email flows | Go, with a shared domain required |
+| 1.5 | Database foundation: migrations, schema for workspaces, settings and robots, restricted role, policies, API skeleton, quotas, rate limits, CI branches | E1, E2, E11, E12 pass; no visible app change |
+| 1.6 | Accounts: register, verify, sign in and out, password reset, approval gate, per-account device storage, account deletion | E1–E4 |
+| 1.7 | Sync of robots and settings; copy device data to an account; conflicts | E5–E9 |
+| 1.8 | Cover images in Object Storage | E10 |
+| 1.9 | Component library: official from Neon with offline cache, own components, `.gparts` | B1, B7 |
+| 1.10 | Hierarchical BOM, synced | B3–B5, B11 |
+| 1.11 | Weight, then cost, purchases, manual exchange rates, overview | |
+| 1.12 | `.grobot`, CSV, basic revisions | |
+| 1.13 | Hardening, mobile, privacy and terms pages, production email, release | All A, B, E |
 
-Later milestones extend the file formats with a `formatVersion` migration.
+New tables and their policies, sync support and policy tests ship with the milestone that introduces the feature. Nothing is created ahead of need.
 
 ### Phase 2: engineering tools
-Calculation framework and linking → drivetrain → battery and electrical → rotary mechanism → material weight → manufacturing cost.
+Calculation framework and linking → drivetrain → battery and electrical → rotary mechanism → material weight → manufacturing cost and presets.
 
 ### Phase 3: workshop management
-Revision comparison, configuration comparison, inventory, shopping lists across robots, fuller manufacturing tracking.
+Workspace sharing (invitations, roles), revision comparison, inventory, shopping lists, fuller manufacturing tracking.
 
 ### Phase 4: evaluate
-Competition, maintenance and the other items in section 1, only if they prove useful. Extra mechanism calculators (4-bar, weapon energy and similar) are considered after Phase 2.
+Publishing designs, community component submissions with approval, attachments, competition and maintenance items, extra calculators. Only if they prove useful.
+
 
 ## 16. Acceptance criteria and testing
 
@@ -403,7 +436,7 @@ Competition, maintenance and the other items in section 1, only if they prove us
 - A1. Production build passes in CI and deploys from `main`; a failing test blocks deployment.
 - A2. Built app served under `/<repo>/` has no 404s or console errors.
 - A3. Opening or refreshing any route directly shows that page.
-- A4. After one online load, offline use of every page and editing work; no requests to other hosts.
+- A4. After one online load, offline use of every page and editing work. Without an account the app makes no requests to other hosts, except fetching the public component library.
 - A5. Data survives closing and relaunching the browser (Playwright persistent context).
 - A6. Updating from the previous build shows a notice, reloads only on user action, and keeps all records.
 - A7. Fixtures from each earlier schema version migrate without loss; a forced failure leaves old data intact.
@@ -452,7 +485,7 @@ Competition, maintenance and the other items in section 1, only if they prove us
 
 | Tension | Decision |
 |---|---|
-| Phase 1 is very large | Milestones 1.1–1.8, backup early |
+| Phase 1 is very large | Milestones 1.1–1.13, backup early |
 | "Basic revisions" now, "improved revisions" later | Phase 1 snapshots and restore; Phase 3 comparison |
 | Manufacturing status in the BOM now, "tracking" in Phase 3 | One status field now |
 | "One universal library" and "official vs mine" | One view and API, two sources |
@@ -465,12 +498,22 @@ Competition, maintenance and the other items in section 1, only if they prove us
 | Cover images vs "no attachments" | One small resized image per robot only |
 | Autosave persists mistakes | Undo, Trash, revisions, safety snapshots |
 | Initial six-item navigation | Dashboard merged into Robots; later pages appear when built |
-| Team use vs local-only | Exchange `.grobot` files; no concurrent merge |
+| Team use | Shared cloud workspaces (section 22); `.grobot` files for people without accounts |
 | JVN current figure ignores efficiency | Apply efficiency consistently and document it |
+| Was: no account or backend (2.x) | Account optional; the device workspace works as before |
+| Was: no requests to other hosts | Holds without an account, except the public library |
+| Was: library bundled, changed by pull request | Held in Neon; reviewed seed files until an admin screen exists; unavailable before the first download |
+| Was: the app sends no user data | Cloud workspaces send content to Neon; privacy and terms pages required |
+| Was: restore replaces everything | Device workspace only; cloud restores create a new workspace |
+| Was: one local database | One per account and workspace; the original stays |
+| Shared github.io origin | Own subdomain (O9) |
+| Local-first vs authoritative cloud | Device is what the UI reads; Neon decides the synced state; conflicts are shown |
+| Free, no running costs vs hosted service | Free plan with quotas; service can pause when allowances run out |
 
 ## 18. Licensing
 
 - Application code: MIT, copyright **Golden Workshop contributors**. The name is one constant that feeds the About section; `LICENSE` must match it.
+- User content stays the user's. Publishing a design (later) needs an explicit licence choice.
 - Original factual component data: CC0, only where redistribution rights permit. Contributors confirm this in the pull request template.
 - No manufacturer images, logos or copied descriptions without permission.
 - Third-party datasets (for example the Repeat Robotics blade data) need permission before bundling.
@@ -485,10 +528,237 @@ Competition, maintenance and the other items in section 1, only if they prove us
 
 | # | Item | Default | Needed by |
 |---|---|---|---|
-| O3 | Seed library contents | Section 9 list, verified entries only | 1.4 |
-| O4 | Is there Golden Calculator data to carry over? | No importer | 1.8 |
+| O3 | Seed library contents | Section 9 list, verified entries only | 1.9 |
+| O4 | Is there Golden Calculator data to carry over? | No importer | 1.13 |
 | O5 | Rotary current: efficiency-corrected or spreadsheet-matching | Corrected | Phase 2 |
 | O6 | Include the matched-wheel "Alex Drive" tool | No; consider later as an advanced drivetrain section | Phase 2 |
 | O7 | Underlying JVN formulas | Use 10.2; revise if the spreadsheet file is supplied | Phase 2 |
 
+**Resolved (2026-12-05):** Neon is the only backend provider, starting on the Free plan; Dexie stays for offline use; GitHub Pages stays for the frontend.
+
+**Decided 2026-12-05**, and still open:
+
+| # | Item | State |
+|---|---|---|
+| O8 | Neon region | **Decided:** `aws-us-east-2` |
+| O9 | Own origin | **Decided:** dedicated custom subdomain before public accounts |
+| O10 | If managed auth cannot work across browsers | **Decided:** investigate self-hosted Better Auth on Functions (done in 1.4) |
+| O11 | Data access | **Decided:** Neon Functions, with row-level security behind them |
+| O12 | Early cloud users | **Decided:** administrator approval |
+| O13 | Email sender | **Decided:** Neon's during development; review before release |
+| O14 | Authentication | Open. Recommended: managed auth forwarded by our function (20.4) |
+| O15 | Frontend host | Open. Recommended: Cloudflare Pages, static only |
+| O16 | Domain name | Open; needed before 1.6 |
+
 The separate "original feature specification" mentioned earlier is superseded: this document, built from the supplied requirements, is authoritative.
+
+---
+
+## 20. Cloud platform
+
+### 20.1 Verified facts (Neon documentation, read 2026-12-05; recheck before each cloud milestone)
+
+| Service | Facts that shape the design |
+|---|---|
+| Postgres (Free) | 100 projects, 10 branches each; per project per month 100 CU-hours, 1 GB storage, 5 GB egress; scale to zero after 5 minutes (fixed); 6-hour restore history; 1 manual snapshot; no protected branches, spending alerts or SLA |
+| Managed Better Auth | 60,000 monthly active users free. Email and password, codes, OAuth; users in the `neon_auth` schema; branches with the database. HttpOnly `SameSite=None` session cookie on the Neon auth domain; JWT lasts 15 minutes. Anyone can sign up (restriction not yet offered); email verification is off by default; no MFA yet; Organization plugin is beta without Teams |
+| Data API | Not used (O11) |
+| Object Storage | 5 GB free; S3-compatible subset; private or public-read buckets; presigned URLs up to 7 days; no CDN; lifecycle rules are stored but not enforced; credentials are secrets; branches with the database |
+| Functions | Node.js 24, 2 GiB; free 10 active and 400 waiting capacity-hours, 1 million calls; 100 concurrent calls per account; public URL, so the code must authenticate every request; **custom domains supported** |
+| Regions | Storage and Functions: `aws-us-east-1`, `aws-us-east-2`, `aws-eu-central-1`, `aws-ap-southeast-1` only |
+| Missing | No rate limiter, queue or key-value store |
+| Paid (Launch) | $0.106 per CU-hour, $0.35 per GB-month database, $0.023 per GB-month objects; spending alerts, no hard stop |
+
+Sources: neon.com/docs (introduction/plans, auth, data-api, storage, compute/functions).
+
+### 20.2 Components
+- **Projects:** `golden-workshop` (production) and `golden-workshop-dev` (development and CI branches). Two projects so tests can neither use up production allowances nor hold keys to production data. Production data and users are never copied to development.
+- **Function `api`:** routes under `/auth` (forwarding to managed auth) and `/v1` (data, images, account, administration). Every `/v1` request is authenticated, rate limited, validated with Zod and size limited.
+- **Public configuration** (not secret): the API URL. **Secrets** (restricted and owner database URLs, API key, storage credentials) exist only in the function environment and GitHub environment secrets.
+
+### 20.3 Server-side data access
+- The function connects with a role of its own (`app_api`) that does not own tables and cannot bypass RLS. Neon's owner connection bypasses RLS and is used only for migrations and named administration.
+- For each request it verifies the caller, opens a transaction, sets `app.user_id` locally, and runs parameterised queries. RLS is enabled and forced on every table; a test fails if any table lacks it.
+- RLS catches mistakes in queries. It cannot protect against a compromised function, which chooses the user ID: keep the function small and dependencies few.
+- `SECURITY DEFINER` functions set `search_path`, check the caller, and have tests.
+
+### 20.4 Sign-in across browsers (tested in 1.4)
+With the app and Neon on unrelated sites, WebKit (Safari's engine) does not keep a cookie session, with managed or self-hosted auth. Chromium does. With the page on the same origin as the function, all methods work. Therefore:
+- **Public accounts require the app and API on sibling subdomains** of one domain. The host of the static files does not change this.
+- Recommended (O14): managed auth, forwarded by the function so its cookie belongs to the API's domain. The forwarder passes only the platform-observed client address.
+- Fallback: self-hosted Better Auth in the function (works, but has no Neon email sender and must be maintained by us).
+- Tokens in browser storage are not used while a shared domain is available.
+- Still to verify before 1.6: real Safari and iPhone, the real subdomains, verification and reset emails, browser restart, and whether managed rate limits count visitors separately behind the forwarder.
+
+## 21. Cloud data model
+
+```
+neon_auth.user 1─1 profiles
+      │ 1
+      │ *
+workspace_members * ─1 workspaces 1─1 workspace_settings
+                              │ 1
+          ┌────────┬──────────┼───────────┬───────────┐
+          * robots │ * images │ * components (own)    │ * presets, calculations (Phase 2)
+            │ 1 ◄── cover ────┘                       * stock (Phase 3)
+            ├─* bom_items (self-referencing tree)
+            ├─* purchases ─* allocations ─1 bom_items
+            └─* revisions
+Global: official_components, materials, library_meta, app_admins
+```
+
+**Common columns on synced tables:** `workspace_id uuid`, `id` (primary key is both), `version int` (raised on every change), `seq bigint` (position in the workspace's change stream), `created_at`, `updated_at`, `updated_by text`, `purged_at` (tombstone: content cleared, row kept so other devices learn of the deletion).
+
+| Table | Main columns | Rules | Milestone |
+|---|---|---|---|
+| `profiles` | user_id (PK, auth user), display_name, status (pending, active, blocked), preferences jsonb (units, theme) | Users edit own name and preferences, never status | 1.5 |
+| `workspaces` | id, name, kind (personal, shared), owner_id, change_seq, created_at, deleted_at | Personal one created on approval | 1.5 |
+| `workspace_members` | workspace_id, user_id, role (owner, editor, viewer) | At least one owner. No client writes until sharing | 1.5 |
+| `workspace_settings` | currency, weight_classes jsonb, manual_rates jsonb, version, seq | | 1.5 |
+| `robots` | columns matching the `robots` record; weight_limit_kg, budget_minor and budget_currency, cover_image_id, archived_at, deleted_at | Same limits as the Zod schema, as `CHECK`s | 1.5 |
+| `images` | sha256, content_type, byte_size, width, height, object_key | Rows written only by the Function | 1.8 |
+| `official_components` | id (`gl:` text), category, manufacturer, name, part_number, mass_kg, price, specs jsonb, source jsonb, revision, status | Public read; administrator write | 1.9 |
+| `materials`, `library_meta`, `app_admins` | library version; administrator user IDs | `app_admins` is changed only by SQL | 1.9 |
+| `components` | shared shape of section 9, derived_from, deleted_at | Workspace members only | 1.9 |
+| `bom_items` | fields of section 5; robot_id, parent_id, snapshot jsonb, attributes jsonb | Parent in the same robot, no cycles (trigger) | 1.10 |
+| `purchases`, `allocations` | section 8 | Allocation limit enforced by trigger | 1.11 |
+| `revisions` | robot_id, label, note, schema_version, data jsonb | Insert and delete only; size capped | 1.12 |
+| `calculations`, `presets` | section 5 | | Phase 2 |
+| `stock`, `invitations` | section 12; email, role, token hash, expiry | | Phase 3 |
+| `publications` | read-only copy of a chosen robot, licence | Private data is never made public in place | Phase 4 |
+
+Foreign keys include `workspace_id`, so no row can point into another workspace. Units, money, snapshots and totals follow section 4 unchanged: numbers are SI, money is integer minor units, derived values are not stored. BOM snapshots are copies inside `bom_items`; no database rule or trigger updates them from the library.
+
+## 22. Accounts and authorization
+
+**Accounts.** Email and password with a verification code; password reset by code. Social sign-in is deferred (production needs our own OAuth application). The app builds its own small forms rather than adding a UI kit. New profiles are `pending` until approved (O12). Only localhost-free trusted domains are allowed in production.
+
+**Sessions.** An HttpOnly, Secure cookie on the API domain; nothing is stored in Dexie, backups or logs. State-changing requests must come from the app's origin. If the session ends, editing continues offline, changes wait, and the app asks the same user to sign in. Sign out removes that account's device databases; if changes are waiting it offers to sync or download a backup first.
+
+**Roles**
+
+| Action | Viewer | Editor | Owner | Other signed-in user | Anonymous |
+|---|---|---|---|---|---|
+| Read workspace content | ✓ | ✓ | ✓ | | |
+| Create, change, delete content | | ✓ | ✓ | | |
+| Rename or delete workspace, manage members | | | ✓ | | |
+| Read official library | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Write official library | administrators only | | | | |
+
+**Policies.** `app.has_role(workspace_id, roles)` compares `app.uid()` (the verified user the function set for this transaction) with `workspace_members`; writes also require an `active` profile. It is `SECURITY DEFINER` to avoid recursive policies. Reads and each kind of write have policies. Column grants stop the server role writing `owner_id`, `status`, `version`, `seq`, `updated_by` or `workspace_id` after creation. The function checks permissions too; the browser's filtering is for convenience only.
+
+Our own membership tables are used instead of the beta Organization plugin: policies need the data in the database, and token role claims stay stale for up to 15 minutes.
+
+**Account deletion.** In the app, confirmed by re-entering the password and offering a backup first. The function verifies the password, then refuses while the user is the only owner of a shared workspace with other members (transfer or delete first); deletes solely owned workspaces, rows and objects; removes memberships and profile; deletes the auth user; the app clears device databases. Managed auth offers no self-service deletion, so the function calls Neon's management API with a project-scoped key held only by the function. That key can change the whole project: treat it as the most sensitive secret. A token issued before deletion lasts up to 15 minutes, so the function also refuses deleted user IDs. Deleted data remains in Neon's restore history for up to 6 hours, and in any manual snapshot until that is replaced. `updated_by` in shared workspaces shows "deleted user".
+
+Workspace deletion and removal of a single record's content work the same way for owners.
+
+## 23. Offline cache and synchronization
+
+**Workspaces on a device**
+- **This device:** the existing `golden-workshop` database. No account, never uploaded unless the user asks. Everything works as in 1.3.
+- **Cloud:** one Dexie database per account and workspace (`golden-workshop~<userId>~<workspaceId>`), the same tables plus `outbox`, `syncState` and `conflicts`. Switching accounts opens different databases. This separates users of the app; it is not protection against someone with access to the browser.
+
+**Push.** Each local write adds, in the same transaction, an outbox entry per record (repeated edits merge). The sync engine sends batches to `POST /v1/workspaces/:id/changes`, which applies them in one transaction under the caller's policies. Each change carries the `version` it was based on. It applies if the server version matches; if the server already holds identical content it counts as applied (safe retries); otherwise it is reported as a conflict. A batch that must stay consistent (a BOM subtree) succeeds or fails as one.
+
+**Pull.** Request rows with `seq` greater than the stored cursor, in pages. `seq` comes from `workspaces.change_seq`, incremented under a row lock, so a later commit can never receive a lower number. Apply rows and the new cursor in one transaction; never overwrite a record with a waiting local change.
+
+**Conflicts** are per record and never resolved silently. The local copy is kept in `conflicts`; the user sees both and chooses Keep mine or Keep theirs. A record deleted on one side and edited on the other is also a conflict. Invalid or refused changes (permissions, quota) stay on the device with the reason and can be exported.
+
+**When.** On opening, after local changes (debounced), on regaining connection or focus, and on request. No timed polling, so the database can sleep. One tab syncs at a time (Web Locks). Errors back off.
+
+**Access removed.** If the server says the user is no longer a member, offer to export any waiting changes, then delete that device database.
+
+**Backups** export the open workspace from the device after a sync, or warn that they may be incomplete. Sync bookkeeping is never included, so the `.gworkshop` format stays the same.
+
+## 24. Moving local data
+
+Nothing moves automatically; there is no forced migration.
+
+1. On first sign-in, if the device workspace has robots, offer **Copy to my account** (also available later on the Account page).
+2. Show a preview with counts, and offer a backup download.
+3. Copy into the chosen workspace keeping IDs: robots, referenced images, custom weight classes and currency (workspace settings). Units and theme become user preferences. Safety snapshots stay on the device.
+4. Upload through the normal outbox, so an interrupted copy resumes and running it again creates no duplicates.
+5. Verify counts, then leave the device workspace untouched. The user may remove it later.
+
+The same path imports a `.gworkshop` file into a **new** cloud workspace. Device-database changes are a normal Dexie migration (version 3) with a fixture and the usual safety copy.
+
+## 25. Object storage
+
+- One **private** bucket, `workspace-files`. Keys: `w/<workspaceId>/img/<imageId>`. No user-supplied names in keys.
+- **Upload:** the browser resizes as now (long edge 1600 px, at most 1.5 MB) and sends the bytes to the Function. It checks the token, edit permission, quota, size and the file's real type (JPEG, PNG or WebP; never SVG or HTML), writes the object and the row. Storage credentials never leave the server.
+- **Download:** the Function checks read permission and returns a presigned URL valid for 5 minutes. The app fetches once and keeps the bytes in Dexie, as today, so repeat views and offline use cost nothing. Anyone holding a link can use it until it expires.
+- Bucket CORS is limited to the app's origin.
+- Images stay immutable. A scheduled cleanup removes objects with no robot reference after a grace period of 7 days; lifecycle rules cannot be relied on.
+- Later attachments use the same path with their own types and limits. Published images (Phase 4) are copied to a separate public bucket.
+- A database restore does not guarantee that objects match; the cleanup and a missing-image placeholder cover differences.
+
+## 26. Security and testing
+
+**Requirements**
+- RLS and grants as in 20.3 and 22; ownership is enforced in the database, never only in the browser.
+- No database URL, API key or storage secret in the repository, bundle or logs. CI scans the built output for them. The repository is public.
+- A Content-Security-Policy allows scripts only from the app and connections only to the app and the Neon hosts.
+- Text from the server or files is rendered as text, never HTML. Server data is validated before entering Dexie.
+- The function allows only the app's origin, verifies every session or token, limits body size, validates input with Zod, rate limits by user and address, and returns no internal errors.
+- Production: localhost sign-in disabled, trusted domains exact, email verification on.
+- GitHub: production secrets in a protected environment with required approval; no secrets for fork pull requests; branch protection on `main`.
+- Backups of production: a manual snapshot before each migration, and a periodic `pg_dump` by the owner to private storage. **Never** into repository files or Actions artifacts.
+
+**Policy and cloud tests** run on a temporary branch of the development project with synthetic users: owner, editor, viewer, outsider, pending user, anonymous.
+
+- E1. A second user cannot read, insert, update or delete the first user's rows in any table, including by guessing IDs, changing `workspace_id`, filtering or calling any API route.
+- E2. Anonymous and pending users can write nothing; anonymous can read only the library.
+- E3. Account deletion leaves no rows or objects of a sole owner and the account cannot sign in.
+- E4. Signing out and in as another user on one device shows none of the first user's data.
+- E5. Offline edits survive restart and arrive once after reconnection; an interrupted push repeats safely.
+- E6. Two devices editing one record produce a visible conflict and lose nothing.
+- E7. A deletion reaches other devices and does not reappear.
+- E8. Copying device data twice creates no duplicates; the device workspace is unchanged.
+- E9. An expired session keeps waiting changes.
+- E10. Users cannot upload to, list or fetch another workspace's images; oversized and wrong-type files are refused.
+- E11. Quotas reject excess with a clear message and no partial write.
+- E12. Table-coverage and built-output secret checks pass.
+
+Existing A, B, C and D criteria and `.gworkshop` tests remain.
+
+## 27. Cost and usage limits
+
+**Target:** $0 on the Free plan. Free limits stop service rather than charge, so the risk is **unavailability**: exhausted compute or egress suspends the project until the next month; full storage blocks writes. Offline editing and export keep working in that case.
+
+**Limits enforced in the database or Function** (adjustable per workspace by an administrator):
+
+| Item | Default |
+|---|---|
+| Workspaces owned per user | 3 |
+| Robots per workspace | 100 |
+| BOM lines per robot | 2,000 |
+| Own components per workspace | 2,000 |
+| Revisions per robot | 30, at most 1 MB each |
+| Images per workspace | 100 MB, 1.5 MB each |
+| Changes per push | 500 |
+| Requests per user / per address | 120 / 300 per minute |
+| Sign-in requests per address | 30 per minute |
+| Image uploads per user | 10 per minute |
+| Rows per API response | 1,000 |
+
+**Measures:** approval gate (O12); no polling; sync only changed rows and name needed columns; library fetched only when its version changes; images cached on device; compute capped at 0.5 CU; CI uses the development project and deletes its branches (with expiry as a fallback); tombstones older than 180 days are purged, and a device offline longer does a full resync.
+
+**Limits of these measures:** Neon has no rate limiter, so the function counts requests in Postgres. Refused requests still use some compute, and a distributed attack is not stopped. Approval, quotas and blocking an account are the other controls. The Free plan has no usage alerts: check the Console weekly. Move to Launch when storage passes 700 MB, or compute or egress passes 70% in a month, or others rely on the service (alerts, longer restore history).
+
+## 28. Platform setup
+
+Development (`golden-workshop-dev`) exists; what it contains and the owner's current steps, including Cloudflare and custom domains, are in [POC-1.4.md](POC-1.4.md). Never paste keys or connection strings into chat, issues or the repository.
+
+**Production, before 1.6** (owner, Neon Console unless stated):
+1. Two-factor authentication on the Neon account.
+2. New project `golden-workshop`, region `aws-us-east-2`, IP Allow and Private Networking off. Compute 0.25–0.5 CU.
+3. **Better Auth → Enable Auth.** Application name `Golden Workshop`; sign-up with email; verify at sign-up with codes; **Allow Localhost off**; Organization plugin off; no social sign-in. Do **not** enable the Data API.
+4. **Auth → Configuration → Domains:** the app and API subdomains, `https://`, no trailing slash.
+5. **Object storage → New bucket** `workspace-files`, **private** (cannot be changed later).
+6. **Settings → Functions → Custom domains:** the API subdomain, after the first deploy; add the CNAME at the DNS provider.
+7. Organisation **Settings → API keys:** project-scoped keys, one for CI (GitHub environment `production`, restricted to `main`, required reviewer) and one for account deletion (function secret).
+8. After registering, approve your own account and add it as administrator with the SQL provided by 1.6.
+9. Before release: email sender decision (O13), Neon production checklist, snapshot.
+
+Roles, tables, policies, functions and storage credentials are created by migrations and deploys, not by hand.
