@@ -18,7 +18,7 @@ export function Settings({ theme, onThemeChange }: Props) {
     <>
       <h1 className="page-title">Settings</h1>
 
-      <DataSettings />
+      <DataSettings onThemeChange={onThemeChange} />
 
       {/* The border sits on a wrapper: a legend would otherwise straddle it. */}
       <div className="section">

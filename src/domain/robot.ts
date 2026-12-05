@@ -24,6 +24,7 @@ export type RobotInput = z.infer<typeof robotInputSchema>
 export const robotSchema = robotInputSchema.extend({
   id: z.string().min(1),
   notes: z.string().max(100_000),
+  coverImageId: z.string().min(1).nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
   archivedAt: z.string().nullable(),

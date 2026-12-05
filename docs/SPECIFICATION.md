@@ -353,14 +353,16 @@ Envelope: `{ format, formatVersion, appVersion, exportedAt, data }`, UTF-8 JSON,
 - Imported official data differing from bundled: the robot keeps its snapshot; the library is unchanged.
 - Duplicate IDs inside a file: reject and name them.
 
-**Restore** replaces the whole workspace, after offering a download and taking a snapshot. Merging uses `.grobot` and `.gparts`. Validate content rather than relying on the file picker's extension filter (iOS may block unknown extensions).
+**Backup files** are limited to 256 MB; images to 1.5 MB each. Unknown fields are rejected rather than silently dropped.
+
+**Restore** replaces the whole workspace (data, settings, theme and images), after offering a download and taking a snapshot. Safety copies can be restored or downloaded from Settings. Merging uses `.grobot` and `.gparts`. Validate content rather than relying on the file picker's extension filter (iOS may block unknown extensions).
 
 ## 14. Durability, offline and privacy
 
 - Autosave on field commit; visible error if a write fails, including quota.
-- **Bounded copies:** safety snapshots hold the live tables and revisions, never other snapshots; images are referenced, not copied, and kept while referenced. Only the last 5 snapshots are kept. Backups exclude the snapshots table. Revisions never contain revisions. If a safety snapshot cannot be written, stop and ask the user to download a backup first.
+- **Bounded copies:** safety snapshots hold the live tables and revisions, never other snapshots; images are referenced, not copied, and kept while referenced. Only the last 5 snapshots are kept. Backups exclude the snapshots table. Revisions never contain revisions. If a safety snapshot cannot be written, stop and ask the user to download a backup first; only after that download may they restore without one.
 - Request persistent storage and show the result.
-- Show backup age and a gentle reminder. Browsers can evict site data (notably Safari for rarely used, uninstalled sites), and clearing browsing data removes everything.
+- Show backup age and a gentle reminder (never backed up, or changes and a week since the last download). Browsers can evict site data (notably Safari for rarely used, uninstalled sites), and clearing browsing data removes everything.
 - Versioned Dexie migrations, tested from a fixture of every released version. Released versions are never edited.
 - Handle a second open tab during upgrade, and an older cached app meeting a newer database (ask to update; never reset).
 - Service worker precaches all app assets, fonts, icons and library data. No CDN. Product, CAD and supplier links are ordinary links that need a connection.

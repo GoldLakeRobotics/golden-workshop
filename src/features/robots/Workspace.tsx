@@ -11,6 +11,7 @@ import { isHttpUrl, STATUS_LABELS, type Robot } from '../../domain/robot'
 import type { Settings } from '../../domain/settings'
 import { formatQuantity } from '../../domain/units'
 import { className } from './classes'
+import { CoverDialog, CoverImage } from './cover'
 import { Notes } from './Notes'
 import { RobotForm } from './RobotForm'
 
@@ -24,6 +25,9 @@ function Overview({ robot, settings }: { robot: Robot; settings: Settings }) {
   ]
   return (
     <>
+      {robot.coverImageId && (
+        <CoverImage imageId={robot.coverImageId} alt={`Cover of ${robot.name}`} className="mb-4 h-auto max-h-72 w-auto max-w-full rounded" />
+      )}
       <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1.5">
         {rows.map(([term, value]) => (
           <div key={term} className="contents">
@@ -53,6 +57,7 @@ export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
   const robot = useLiveQuery(async () => (await db.robots.get(id)) ?? null, [id])
   const settings = useSettings()
   const [editing, setEditing] = useState(false)
+  const [covering, setCovering] = useState(false)
   const navigate = useNavigate()
   const { run, alert } = useAction()
 
@@ -78,6 +83,9 @@ export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
           <div className="flex flex-wrap gap-2">
             <button type="button" className="button" onClick={() => setEditing(true)}>
               Edit
+            </button>
+            <button type="button" className="button" onClick={() => setCovering(true)}>
+              Image
             </button>
             <button type="button" className="button" onClick={() => run(async () => navigate(`/robots/${await duplicateRobot(robot.id)}`))}>
               Duplicate
@@ -114,6 +122,8 @@ export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
           {tab === 'notes' ? <Notes key={robot.id} robotId={robot.id} saved={robot.notes} /> : <Overview robot={robot} settings={settings} />}
         </>
       )}
+
+      {covering && <CoverDialog robot={robot} onClose={() => setCovering(false)} />}
 
       {editing && (
         <Dialog title="Edit robot" onClose={() => setEditing(false)}>

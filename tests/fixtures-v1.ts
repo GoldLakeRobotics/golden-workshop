@@ -1,4 +1,4 @@
-// Records exactly as schema version 1 (app 0.2.0) writes them. Never edit: add a new fixture per version.
+// Records exactly as schema version 1 (app 0.2.0) writes them (no coverImageId). Never edit: add a new fixture per version.
 export const V1_ROBOT = {
   id: '11111111-1111-4111-8111-111111111111',
   name: 'Fixture Bot',

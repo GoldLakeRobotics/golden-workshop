@@ -2,6 +2,10 @@
 
 Free, open-source combat robot engineering and management app from Gold Lake Robotics. Static, client-side and offline-capable; no accounts or backend. Early development: see [PROGRESS.md](PROGRESS.md). Requirements are in [docs/SPECIFICATION.md](docs/SPECIFICATION.md).
 
+## Data and backups
+
+All data stays in the browser. **Settings → Download backup** saves a `.gworkshop` file; **Restore from a backup** on any computer or browser replaces that workspace with it.
+
 ## Install and run
 
 Requires Node 22.22 or newer.

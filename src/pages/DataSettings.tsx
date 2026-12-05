@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import type { ThemePreference } from '../app/theme'
 import { useAction } from '../components/useAction'
 import { WeightInput, weightValue } from '../components/WeightInput'
+import { BackupSection } from '../features/backup/BackupSection'
 import { saveSettings, useSettings } from '../data/settings'
 import { COMMON_CURRENCIES } from '../domain/money'
 import type { Settings } from '../domain/settings'
@@ -68,48 +70,7 @@ function WeightClasses({ settings, save }: { settings: Settings; save: (c: Parti
   )
 }
 
-function Storage() {
-  const [persisted, setPersisted] = useState<boolean | null>(null)
-  const [refused, setRefused] = useState(false)
-  useEffect(() => {
-    void navigator.storage?.persisted?.().then(setPersisted)
-  }, [])
-
-  return (
-    <section className="section" aria-labelledby="storage">
-      <h2 id="storage" className="section-title">
-        Your data
-      </h2>
-      <p>Robots are stored only in this browser. Clearing site data removes them.</p>
-      <p className="mt-1">
-        <strong>Backup is not available yet</strong>, so keep a copy of anything important elsewhere.
-      </p>
-      {persisted !== null && (
-        <p className="mt-2 text-muted">
-          {persisted
-            ? 'The browser has agreed not to clear this data automatically.'
-            : 'The browser may clear this data if the device runs short of space.'}
-          {refused && ' The browser declined the request; installing the app may help.'}
-        </p>
-      )}
-      {persisted === false && (
-        <button
-          type="button"
-          className="button mt-2"
-          onClick={async () => {
-            const granted = await navigator.storage.persist()
-            setPersisted(granted)
-            setRefused(!granted)
-          }}
-        >
-          Ask the browser to keep it
-        </button>
-      )}
-    </section>
-  )
-}
-
-export function DataSettings() {
+export function DataSettings({ onThemeChange }: { onThemeChange: (theme: ThemePreference) => void }) {
   const settings = useSettings()
   const { run, alert } = useAction()
   if (!settings) return null
@@ -149,7 +110,7 @@ export function DataSettings() {
       </section>
       {/* Remounts so the new-class field follows a changed unit preference. */}
       <WeightClasses key={settings.robotMassUnit} settings={settings} save={save} />
-      <Storage />
+      <BackupSection onThemeChange={onThemeChange} />
     </>
   )
 }

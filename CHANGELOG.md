@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (2026-12-05)
+
+- Download your whole workspace as a backup file and restore it here or on another device.
+- Restoring shows what the file contains and keeps a safety copy of what it replaces.
+- Backup reminder, last backup date and browser storage status.
+- Optional cover image for each robot.
+
 ## 0.2.0 (2026-12-03)
 
 - Create, edit, duplicate, archive and delete robots, with Trash and restore.

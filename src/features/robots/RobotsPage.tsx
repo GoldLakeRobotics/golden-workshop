@@ -9,7 +9,9 @@ import { archiveRobot, createRobot, deleteRobotForever, duplicateRobot, restoreR
 import { useSettings } from '../../data/settings'
 import { EMPTY_ROBOT, STATUS_LABELS, type Robot } from '../../domain/robot'
 import { formatQuantity } from '../../domain/units'
+import { BackupReminder } from '../backup/BackupReminder'
 import { className } from './classes'
+import { CoverImage } from './cover'
 import { RobotForm } from './RobotForm'
 
 type View = 'active' | 'archived' | 'trash'
@@ -49,6 +51,7 @@ export function RobotsPage() {
         </button>
       </div>
       {alert}
+      <BackupReminder />
 
       <div className="tabs" role="group" aria-label="Show">
         {VIEWS.map(({ id, label }) => (
@@ -64,6 +67,7 @@ export function RobotsPage() {
         <ul>
           {shown.map((r) => (
             <li key={r.id} className="flex items-center gap-2 border-b border-line py-1.5">
+              {r.coverImageId && <CoverImage imageId={r.coverImageId} alt="" className="size-10 shrink-0 rounded object-cover" />}
               <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
                 <Link to={`/robots/${r.id}`} className="link block truncate font-semibold sm:flex-1">
                   {r.name}
@@ -110,7 +114,7 @@ export function RobotsPage() {
 
       {doomed && (
         <Dialog title="Delete permanently?" onClose={() => setDoomed(null)}>
-          <p className="mb-4">“{doomed.name}” and its notes will be removed. This cannot be undone.</p>
+          <p className="mb-4">“{doomed.name}”, its notes and cover image will be removed. This cannot be undone, unless an earlier backup or safety copy includes it.</p>
           <div className="flex justify-end gap-2">
             <button type="button" className="button" autoFocus onClick={() => setDoomed(null)}>
               Cancel

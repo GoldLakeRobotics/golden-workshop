@@ -5,6 +5,7 @@ import { archiveRobot, createRobot, deleteRobotForever, duplicateRobot, restoreR
 import { readSettings, saveSettings } from '../src/data/settings'
 import { EMPTY_ROBOT, robotSchema } from '../src/domain/robot'
 import { V1_ROBOT, V1_SETTINGS } from './fixtures-v1'
+import { V2_ROBOT } from './fixtures-v2'
 
 const opened: WorkshopDb[] = []
 let names = 0
@@ -18,7 +19,7 @@ afterEach(() => opened.splice(0).forEach((db) => db.close()))
 
 async function seedV1(name: string) {
   const db = await open(name, MIGRATIONS.slice(0, 1))
-  await db.robots.add(V1_ROBOT)
+  await db.table('robots').add(V1_ROBOT)
   await db.settings.add(V1_SETTINGS)
   db.close()
 }
@@ -46,7 +47,7 @@ describe('robots', () => {
 
   it('duplicates independently', async () => {
     const db = await open()
-    await db.robots.add(V1_ROBOT)
+    await db.robots.add(V2_ROBOT)
     await archiveRobot(V1_ROBOT.id, true, db)
     const copyId = await duplicateRobot(V1_ROBOT.id, db)
     await updateRobot(copyId, { budget: { minor: 1, currency: 'USD' } }, db)
@@ -81,12 +82,14 @@ describe('settings', () => {
 describe('migrations', () => {
   const next = MIGRATIONS.at(-1)!.version + 1
 
-  it('opens version 1 data unchanged', async () => {
+  it('upgrades version 1 data, keeping a copy of it', async () => {
     await seedV1('fixture')
     const db = await open('fixture')
-    expect(await db.robots.toArray()).toEqual([V1_ROBOT])
+    expect(await db.robots.toArray()).toEqual([{ ...V1_ROBOT, coverImageId: null }])
     expect(await db.settings.toArray()).toEqual([V1_SETTINGS])
-    expect(robotSchema.parse(V1_ROBOT)).toEqual(V1_ROBOT)
+    const [copy] = await db.snapshots.toArray()
+    expect(copy).toMatchObject({ reason: 'upgrade', schemaVersion: 1, robots: [V1_ROBOT] })
+    expect(await db.snapshots.count()).toBe(1)
   })
 
   it('runs an upgrade and keeps every record', async () => {
@@ -97,7 +100,7 @@ describe('migrations', () => {
       upgrade: (tx) => tx.table('robots').toCollection().modify({ extra: true }).then(() => {}),
     }
     const db = await open('upgrade', [...MIGRATIONS, added])
-    expect(await db.robots.where('status').equals('building').toArray()).toEqual([{ ...V1_ROBOT, extra: true }])
+    expect(await db.robots.where('status').equals('building').toArray()).toEqual([{ ...V1_ROBOT, coverImageId: null, extra: true }])
   })
 
   it('leaves old data intact when an upgrade fails', async () => {
@@ -111,14 +114,25 @@ describe('migrations', () => {
       },
     }
     await expect(open('failure', [...MIGRATIONS, broken])).rejects.toThrow()
-    const db = await open('failure')
-    expect(await db.robots.toArray()).toEqual([V1_ROBOT])
+    // Nothing from any step of the failed upgrade is kept, including its safety copy.
+    const db = await open('failure', MIGRATIONS.slice(0, 1))
+    expect(await db.table('robots').toArray()).toEqual([V1_ROBOT])
+  })
+
+  it('opens version 2 data unchanged', async () => {
+    const first = await open('v2')
+    await first.robots.add(V2_ROBOT)
+    first.close()
+    const db = await open('v2')
+    expect(await db.robots.toArray()).toEqual([V2_ROBOT])
+    expect(robotSchema.parse(V2_ROBOT)).toEqual(V2_ROBOT)
+    expect(await db.snapshots.count()).toBe(0)
   })
 
   it('refuses data from a newer version without changing it', async () => {
     const newer = [...MIGRATIONS, { version: next, stores: { extra: 'id' } }]
     const db = await open('newer', newer)
-    await db.robots.add(V1_ROBOT)
+    await db.robots.add(V2_ROBOT)
     db.close()
     await expect(open('newer')).rejects.toThrow(NewerDataError)
     expect(await (await open('newer', newer)).robots.count()).toBe(1)

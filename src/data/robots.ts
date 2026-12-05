@@ -1,5 +1,6 @@
 import { copyName, robotInputSchema, robotSchema, type Robot, type RobotInput } from '../domain/robot'
 import { db as appDb, type WorkshopDb } from './db'
+import { removeUnusedImages, type StoredImage } from './images'
 
 const now = () => new Date().toISOString()
 
@@ -9,6 +10,7 @@ export async function createRobot(input: RobotInput, db: WorkshopDb = appDb): Pr
     ...robotInputSchema.parse(input),
     id: crypto.randomUUID(),
     notes: '',
+    coverImageId: null,
     createdAt: time,
     updatedAt: time,
     archivedAt: null,
@@ -36,8 +38,10 @@ export const restoreRobot = (id: string, db?: WorkshopDb) => updateRobot(id, { d
 
 /** Only a robot already in Trash can be removed for good. */
 export async function deleteRobotForever(id: string, db: WorkshopDb = appDb): Promise<void> {
-  await db.transaction('rw', db.robots, async () => {
-    if ((await db.robots.get(id))?.deletedAt) await db.robots.delete(id)
+  await db.transaction('rw', db.robots, db.images, db.snapshots, async () => {
+    if (!(await db.robots.get(id))?.deletedAt) return
+    await db.robots.delete(id)
+    await removeUnusedImages(db)
   })
 }
 
@@ -59,5 +63,14 @@ export async function duplicateRobot(id: string, db: WorkshopDb = appDb): Promis
     }
     await db.robots.add(copy)
     return copy.id
+  })
+}
+
+/** Sets or clears a robot's cover. Images are never edited in place, so copies can share one. */
+export async function setCover(id: string, image: StoredImage | null, db: WorkshopDb = appDb): Promise<void> {
+  await db.transaction('rw', db.robots, db.images, db.snapshots, async () => {
+    if (image) await db.images.add(image)
+    await updateRobot(id, { coverImageId: image?.id ?? null }, db)
+    await removeUnusedImages(db)
   })
 }
