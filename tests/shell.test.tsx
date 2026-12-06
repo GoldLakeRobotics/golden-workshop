@@ -27,7 +27,8 @@ describe('theme', () => {
   })
 
   it('uses the same storage key before first paint', () => {
-    expect(readFileSync('index.html', 'utf8')).toContain(THEME_KEY)
+    expect(readFileSync('public/theme-init.js', 'utf8')).toContain(THEME_KEY)
+    expect(readFileSync('index.html', 'utf8')).toContain('theme-init.js')
   })
 })
 

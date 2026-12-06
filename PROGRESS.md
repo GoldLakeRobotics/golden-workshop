@@ -8,8 +8,8 @@
 - **1.4 Neon proof of concept** (2026-12-05): spec 3.1; throwaway code in `poc/`; development project only. App unchanged.
 
 ## Next
-- **Waiting for the owner:** real iPhone/Safari test, O14 (authentication), O15 (hosting), O16 (domain). Steps in [docs/POC-1.4.md](docs/POC-1.4.md).
-- **1.5** (needs approval): database foundation. The component library is 1.9.
+- **1.4b hosting and sign-in gate** (waiting for the owner to buy a domain): follow [docs/HOSTING-SETUP.md](docs/HOSTING-SETUP.md). Prepared: Cloudflare deploy job (inactive until `CLOUDFLARE_PAGES_PROJECT` is set), security headers, moving notice, test page with email checks, test endpoint closed.
+- **1.5** (needs approval, **not before 1.4b passes**): database foundation. The component library is 1.9.
 
 ## Decisions
 - Schema changes: append to `MIGRATIONS` in `src/data/db.ts`, add a fixture (`tests/fixtures-v*.ts`); never edit released ones. A safety copy is taken inside every upgrade.

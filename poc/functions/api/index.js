@@ -14,6 +14,8 @@ import page from './page.js'
 
 const env = process.env
 const origins = env.APP_ORIGINS.split(',')
+// Registration and the test page are closed unless this is deliberately set to 'true' at deploy time.
+const open = env.POC_OPEN === 'true'
 const db = new pg.Pool({ connectionString: env.APP_DATABASE_URL, max: 4 })
 const s3 = new S3Client({ forcePathStyle: true, endpoint: env.AWS_ENDPOINT_URL_S3, region: env.AWS_REGION })
 const BUCKET = 'workspace-files'
@@ -96,6 +98,18 @@ app.use('*', cors({
   allowMethods: ['GET', 'POST', 'PATCH', 'DELETE'],
   exposeHeaders: ['set-auth-token'],
 }))
+app.use('*', async (c, next) => {
+  await next()
+  c.header('X-Content-Type-Options', 'nosniff')
+  c.header('Referrer-Policy', 'no-referrer')
+  if (!c.req.path.startsWith('/poc')) c.header('Cache-Control', 'no-store')
+})
+// Closed means no new accounts through any route.
+app.use('*', async (c, next) => {
+  if (!open && c.req.method === 'POST' && /sign-up/.test(c.req.path)) return c.json({ error: 'Registration is closed' }, 403)
+  await next()
+})
+
 app.onError((error, c) => {
   if (error instanceof Fail) return c.json({ error: error.message }, error.status)
   if (error.code === '42501') return c.json({ error: 'Not allowed' }, 403)
@@ -105,8 +119,8 @@ app.onError((error, c) => {
   return c.json({ error: 'Server error' }, 500)
 })
 
-app.get('/health', (c) => c.json({ ok: true }))
-app.get('/poc', (c) => c.html(page.replace('__CONFIG__', JSON.stringify({ api: '', auth: env.NEON_AUTH_BASE_URL }))))
+app.get('/health', (c) => c.json({ ok: true, open }))
+app.get('/poc', (c) => !open ? c.notFound() : c.html(page.replace('__CONFIG__', JSON.stringify({ api: '', auth: env.NEON_AUTH_BASE_URL }))))
 // Forwards to managed auth, so that its session cookie belongs to this host instead of Neon's auth host.
 app.on(['GET', 'POST'], '/managed/*', async (c) => {
   await limit(`auth:${clientIp(c)}`, 30, 60)

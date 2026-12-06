@@ -9,7 +9,11 @@ const base = process.env.BASE_PATH ?? '/golden-workshop/'
 
 export default defineConfig({
   base,
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    // Set only on the old GitHub Pages build while people move to the new address.
+    __MOVED_TO__: JSON.stringify(process.env.NEW_APP_ORIGIN ?? ''),
+  },
   plugins: [
     react(),
     tailwindcss(),

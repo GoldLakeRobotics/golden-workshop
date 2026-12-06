@@ -36,6 +36,11 @@ jobs:
         with:
           name: playwright-results
           path: test-results
+      # The old address stays up. Once a new address is set (repository variable NEW_APP_ORIGIN) it shows a moving notice.
+      - run: npm run build
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          NEW_APP_ORIGIN: ${{ vars.NEW_APP_ORIGIN }}
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
@@ -56,3 +61,31 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # Static hosting on Cloudflare Pages (Direct Upload), only once the repository variable CLOUDFLARE_PAGES_PROJECT is set.
+  # It waits for the same checks, so a failing test blocks this deployment too.
+  deploy-cloudflare:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_PAGES_PROJECT != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: cloudflare-production
+    env:
+      BASE_PATH: /
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install chromium
+      - run: npm run test:e2e
+      # The browser tests rewrite dist, so build again for the upload.
+      - run: npm run build
+      - run: node scripts/headers.mjs "${{ vars.API_ORIGIN }}"
+      - run: npx --yes wrangler@4 pages deploy dist --project-name="${{ vars.CLOUDFLARE_PAGES_PROJECT }}" --branch=main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

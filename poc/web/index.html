@@ -5,10 +5,18 @@
 <h1>Sign-in test</h1>
 <p>Test data only. Never use a real password.</p>
 <select id="mode"><option value="managed">1. Neon managed auth (cookie)</option><option value="proxy">1b. Neon managed auth through our server (cookie)</option><option value="cookie">2. Self-hosted auth (cookie)</option><option value="bearer">3. Self-hosted auth (token)</option></select><br>
+<details><summary>Use my own email (to test the emails)</summary>
+<input id="email" type="email" placeholder="your email" autocomplete="off"><br>
+<input id="password" type="text" placeholder="throwaway password, 12+ characters" autocomplete="off"><br>
+<input id="code" inputmode="numeric" placeholder="emailed code"> <button id="verify">Verify code</button><br>
+<button id="reset">Send password reset email</button>
+<input id="newpass" type="text" placeholder="new password"> <button id="finish">Finish reset (after opening the email link)</button>
+</details>
 <button id="register">Register a throwaway account</button>
 <button id="check">Check session</button>
 <button id="reload">Reload page</button>
 <button id="out">Sign out</button>
+<button id="guess">Try a wrong password 12 times</button>
 <pre id="log"></pre>
 <script>
 const config = __CONFIG__
@@ -60,11 +68,22 @@ $('register').onclick = async () => {
   try {
     await local('saved ' + new Date().toISOString())
     const id = Math.random().toString(36).slice(2, 10)
-    const r = await auth('/sign-up/email', { email: 'poc-' + id + '@example.com', password: 'Throwaway-' + id + id, name: 'Test' })
+    const email = $('email').value.trim() || 'poc-' + id + '@example.com'
+    const password = $('password').value || 'Throwaway-' + id + id
+    const r = await auth('/sign-up/email', { email, password, name: 'Test' })
     log('Register: ' + r.status)
     await check()
   } catch (e) { log('Register failed: ' + e.message) }
 }
+$('guess').onclick = async () => {
+  const codes = []
+  for (let i = 0; i < 12; i++) codes.push((await auth('/sign-in/email', { email: 'nobody@example.com', password: 'wrong-password-123' })).status)
+  log('Wrong-password attempts: ' + codes.join(','))
+}
+const answer = async (label, r) => log(label + ': ' + r.status + ' ' + (await r.text()).replace(/[A-Za-z0-9_-]{30,}/g, '...').slice(0, 140))
+$('verify').onclick = async () => answer('Verify', await auth('/email-otp/verify-email', { email: $('email').value.trim(), otp: $('code').value.trim() }))
+$('reset').onclick = async () => answer('Reset email', await auth('/request-password-reset', { email: $('email').value.trim(), redirectTo: location.origin + location.pathname }))
+$('finish').onclick = async () => answer('Reset', await auth('/reset-password', { newPassword: $('newpass').value, token: new URLSearchParams(location.search).get('token') }))
 $('check').onclick = check
 $('reload').onclick = () => location.reload()
 $('out').onclick = async () => { await auth('/sign-out', {}); localStorage.removeItem('token'); await check() }

@@ -4,6 +4,7 @@ import { readEnv } from './env.mjs'
 const env = readEnv('.env.function')
 const args = ['functions', 'deploy', 'api', '--project-id', process.env.NEON_PROJECT_ID, '--branch', 'main', '--src', 'functions/api', '--wait']
 for (const [k, v] of Object.entries(env)) args.push('--env', `${k}=${v}`)
+args.push('--env', `POC_OPEN=${process.env.POC_OPEN === 'true'}`)
 const cli = `${process.env.APPDATA}/npm/node_modules/neon/`
 const { createRequire } = await import('node:module')
 const pkg = createRequire(import.meta.url)(`${cli}package.json`)

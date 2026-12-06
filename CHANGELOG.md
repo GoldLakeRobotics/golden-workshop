@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- No change to the app. Added the Neon backend plan and a throwaway proof of concept (`docs/POC-1.4.md`).
+- Added the Neon backend plan, a throwaway proof of concept (`docs/POC-1.4.md`) and hosting setup steps (`docs/HOSTING-SETUP.md`).
+- The page no longer contains an inline script (needed for a strict security policy); the theme still applies before first paint.
+- Optional moving notice for the old address, and a Cloudflare Pages deployment that stays off until configured.
 
 ## 0.3.0 (2026-12-05)
 

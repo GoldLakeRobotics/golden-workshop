@@ -2,6 +2,7 @@ import { Bot, Menu, Settings, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { Logo } from '../components/Logo'
+import { MovedNotice } from '../components/MovedNotice'
 import { UpdateNotice } from '../components/UpdateNotice'
 import { DbGate } from './DbGate'
 
@@ -78,6 +79,7 @@ export function Shell() {
 
       <main ref={main} tabIndex={-1} className="min-w-0 flex-1 px-4 py-5 outline-none md:px-8">
         <div className="max-w-3xl">
+          <MovedNotice />
           <DbGate>
             <Outlet />
           </DbGate>
