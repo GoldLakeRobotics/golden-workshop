@@ -62,11 +62,11 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v5
 
-  # Static hosting on Cloudflare Pages (Direct Upload), only once the repository variable CLOUDFLARE_PAGES_PROJECT is set.
+  # Static hosting on Cloudflare (static files only, no script), only once the repository variable CLOUDFLARE_DEPLOY is 'true'.
   # It waits for the same checks, so a failing test blocks this deployment too.
   deploy-cloudflare:
     needs: check
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_PAGES_PROJECT != ''
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_DEPLOY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: cloudflare-production
@@ -85,7 +85,7 @@ jobs:
       # The browser tests rewrite dist, so build again for the upload.
       - run: npm run build
       - run: node scripts/headers.mjs "${{ vars.API_ORIGIN }}"
-      - run: npx --yes wrangler@4 pages deploy dist --project-name="${{ vars.CLOUDFLARE_PAGES_PROJECT }}" --branch=main
+      - run: npx --yes wrangler@4 deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { chromium, firefox, webkit, devices } from '../../node_modules/@playwright/test/index.mjs'
 
 const api = process.argv[2].replace(/\/$/, '')
+const realDomain = !!process.env.APP_URL
 const server = createServer((_, res) => { res.setHeader('Content-Type', 'text/html'); res.end(readFileSync('web/dist/index.html')) }).listen(5199)
 const targets = [
   ['Chromium', chromium, {}],
@@ -19,7 +20,8 @@ const last = async (page) => {
 for (const [label, type, options] of targets) {
   let browser
   try { browser = await type.launch(options.launch) } catch (e) { console.log(`${label}: could not launch (${e.message.split('\n')[0]})`); continue }
-  for (const [site, url] of [['other site (localhost)', 'http://localhost:5199/'], ['same origin as function', `${api}/poc`]]) {
+  const sites = process.env.APP_URL ? [['real domain (sibling subdomains)', process.env.APP_URL]] : [['other site (localhost)', 'http://localhost:5199/'], ['same origin as function', `${api}/poc`]]
+  for (const [site, url] of sites) {
     for (const mode of (process.env.MODES ?? 'managed,proxy,cookie,bearer').split(',')) {
       await new Promise((r) => setTimeout(r, 15000))
       const context = await browser.newContext(options.context)

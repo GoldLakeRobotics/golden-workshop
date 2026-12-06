@@ -5,7 +5,7 @@ import { readEnv } from '../env.mjs'
 
 const api = process.argv[2].replace(/\/$/, '')
 const env = readEnv('.env')
-const Origin = 'http://localhost:5199'
+const Origin = process.env.ORIGIN ?? 'http://localhost:5199'
 let failed = 0
 const ok = (label, pass, detail = '') => { if (!pass) failed++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${label}${detail ? `  [${detail}]` : ''}`) }
 const owner = new pg.Client({ connectionString: env.DATABASE_URL })

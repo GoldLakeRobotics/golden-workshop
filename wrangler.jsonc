@@ -1,0 +1,8 @@
+{
+  // Static files only: no script, no bindings. Deployed by GitHub Actions (see .github/workflows/ci.yml).
+  "name": "golden-workshop",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+  // The custom domain (workshop.goldlakerobotics.com) is attached once in the Cloudflare dashboard.
+  "workers_dev": true
+}
