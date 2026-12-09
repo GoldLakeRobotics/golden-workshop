@@ -1,6 +1,7 @@
 import { Bot, Menu, Settings, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
+import { AccountStatus } from '../features/account/AccountStatus'
 import { Logo } from '../components/Logo'
 import { UpdateNotice } from '../components/UpdateNotice'
 import { DbGate } from './DbGate'
@@ -66,6 +67,7 @@ export function Shell() {
             </button>
           </div>
           <Navigation />
+          <AccountStatus />
         </div>
       </dialog>
 
@@ -74,6 +76,7 @@ export function Shell() {
           <Logo />
         </div>
         <Navigation />
+        <AccountStatus />
       </aside>
 
       <main ref={main} tabIndex={-1} className="min-w-0 flex-1 px-4 py-5 outline-none md:px-8">

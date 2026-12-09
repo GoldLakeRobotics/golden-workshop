@@ -37,13 +37,16 @@ Live at https://workshop.goldlakerobotics.com. `.github/workflows/ci.yml` checks
 
 ## Database and API
 
-`db/migrations` holds the Postgres schema for the cloud features, `functions/api` the Neon Function that serves it. The app does not use either yet (accounts arrive in milestone 1.6). Specification section 29 describes them.
+`db/migrations` holds the Postgres schema for the cloud features, `functions/api` the Neon Function that serves it. Accounts (milestone 1.6) use them; specifications sections 29 and 30 describe them. The dev server has no accounts unless `API_ORIGIN` is set; a production build talks to `https://api.goldlakerobotics.com`.
 
 ```
 npm run db:migrate                                  # applies new migrations to the database in .env
 node --env-file=.env db/api-login.ts <origins>      # lets the restricted role log in; writes .env.function
 node functions/deploy.ts <branch>                   # deploys the function (needs NEON_PROJECT_ID)
+node --env-file=.env db/admin.ts pending            # accounts waiting; also: list, approve <email>, block <email>
 ```
+
+Production uses `.env.production` and `.env.function.production` (set `FUNCTION_ENV_FILE`), so it never mixes with development. New accounts are refused unless the function setting `REGISTRATION_OPEN` is `true`; development has it, production does not. Account deletion runs as `.github/workflows/deletion-queue.yml` (`db/process-deletions.ts`).
 
 `.env` comes from `neon env pull` and `.env.function` from `db/api-login.ts`; both are git-ignored. The database and API tests need a Postgres where they may create databases: in CI a service container, locally set `TEST_DATABASE_URL` to the direct connection string of a throwaway Neon branch. Without it they are skipped and say so.
 

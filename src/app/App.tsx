@@ -1,4 +1,6 @@
 import { HashRouter, Route, Routes } from 'react-router'
+import { AccountPage } from '../features/account/AccountPage'
+import { ResetPage } from '../features/account/ResetPage'
 import { RobotsPage } from '../features/robots/RobotsPage'
 import { Workspace } from '../features/robots/Workspace'
 import { NotFound } from '../pages/NotFound'
@@ -15,6 +17,8 @@ export function App() {
           <Route index element={<RobotsPage />} />
           <Route path="robots/:id" element={<Workspace tab="overview" />} />
           <Route path="robots/:id/notes" element={<Workspace tab="notes" />} />
+          <Route path="account" element={<AccountPage />} />
+          <Route path="account/reset" element={<ResetPage />} />
           <Route path="settings" element={<Settings theme={theme} onThemeChange={setTheme} />} />
           <Route path="*" element={<NotFound />} />
         </Route>

@@ -22,6 +22,8 @@ export interface TestDatabase {
   owner: pg.Client
   /** Pool connected as the restricted `app_api` role, exactly as the function connects. */
   api: pg.Pool
+  /** Pool connected as the scheduled deletion job's role, which can only call the queue functions. */
+  deleter: pg.Pool
   /** Runs `work` in a transaction as the verified user (or anonymous for null), as the API function does. */
   asUser<T>(user: string | null, work: (query: Query) => Promise<T>): Promise<T>
   /** Like asUser but returns the Postgres error code instead of throwing, with the change rolled back on error. */
@@ -39,8 +41,10 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   const password = createHash('sha256').update(`${adminUrl}|golden-workshop-test`).digest('hex').slice(0, 40)
   await admin.query('SELECT pg_advisory_lock(7_201_502)')
   try {
-    await admin.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_api') THEN CREATE ROLE app_api NOLOGIN; END IF; END $$`)
-    await admin.query(`ALTER ROLE app_api LOGIN PASSWORD '${password}'`)
+    for (const role of ['app_api', 'app_deleter']) {
+      await admin.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN CREATE ROLE ${role} NOLOGIN; END IF; END $$`)
+      await admin.query(`ALTER ROLE ${role} LOGIN PASSWORD '${password}'`)
+    }
     await admin.query(`CREATE DATABASE ${name}`)
   } finally {
     await admin.query('SELECT pg_advisory_unlock(7_201_502)')
@@ -55,6 +59,8 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   apiUrl.username = 'app_api'
   apiUrl.password = password
   const api = new pg.Pool({ connectionString: apiUrl.toString(), max: 4 })
+  apiUrl.username = 'app_deleter'
+  const deleter = new pg.Pool({ connectionString: apiUrl.toString(), max: 2 })
 
   async function asUser<T>(user: string | null, work: (query: Query) => Promise<T>): Promise<T> {
     const client = await api.connect()
@@ -75,6 +81,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   return {
     owner,
     api,
+    deleter,
     asUser,
     async attempt(user, sql, values) {
       try {
@@ -87,6 +94,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     },
     async close() {
       await api.end()
+      await deleter.end()
       await owner.end()
       await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)
       await admin.end()

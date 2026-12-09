@@ -5,7 +5,8 @@
 - Added the Neon backend plan, a throwaway proof of concept (`docs/POC-1.4.md`) and hosting setup steps (`docs/HOSTING-SETUP.md`).
 - The page no longer contains an inline script (needed for a strict security policy); the theme still applies before first paint.
 - The app now lives at https://workshop.goldlakerobotics.com, deployed automatically after the tests pass. The old GitHub Pages address has been switched off; use Restore on the new address to bring in a backup file.
-- Groundwork for accounts and sync (no visible change): database schema with access rules, limits, an API skeleton and a check that the built site contains no secrets.
+- Groundwork for accounts and sync: database schema with access rules, limits, an API skeleton and a check that the built site contains no secrets.
+- Accounts (private beta, new accounts are approved by hand): create an account with an emailed code, sign in and out, reset a forgotten password, set your name, and delete your account with your password. The sidebar shows whether you are using this device only, connected, offline, waiting for approval or signed out. Nothing is uploaded: your robots stay in this browser, and the app still works fully without an account.
 
 ## 0.3.0 (2026-12-05)
 

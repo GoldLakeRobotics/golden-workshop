@@ -7,9 +7,16 @@ import pkg from './package.json' with { type: 'json' }
 // The app is served from the root of https://workshop.goldlakerobotics.com.
 const base = '/'
 
-export default defineConfig({
+// The account service. A production build uses the real one unless API_ORIGIN says otherwise; `npm run dev` has no accounts
+// unless API_ORIGIN is set, so working on the app never talks to the real service by accident.
+const PRODUCTION_API = 'https://api.goldlakerobotics.com'
+
+export default defineConfig(({ command }) => ({
   base,
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __API_ORIGIN__: JSON.stringify(process.env.API_ORIGIN ?? (command === 'build' ? PRODUCTION_API : '')),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -41,4 +48,4 @@ export default defineConfig({
   ],
   // The database tests start real databases, which is slower than the rest.
   test: { environment: 'jsdom', include: ['tests/**/*.test.{ts,tsx}'], testTimeout: 30_000, hookTimeout: 120_000 },
-})
+}))

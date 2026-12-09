@@ -18,6 +18,9 @@ const databaseUrl = need('APP_DATABASE_URL').replace('sslmode=require', 'sslmode
 
 export default createApp({
   db: new pg.Pool({ connectionString: databaseUrl, max: 4 }),
+  authBaseUrl: need('NEON_AUTH_BASE_URL'),
+  // Closed unless the owner deliberately deploys with REGISTRATION_OPEN=true (beta).
+  registrationOpen: process.env.REGISTRATION_OPEN === 'true',
   origins: need('APP_ORIGINS').split(',').map((o) => o.trim()).filter(Boolean),
   async verify(token) {
     const { payload } = await jwtVerify(token, jwks, { issuer })

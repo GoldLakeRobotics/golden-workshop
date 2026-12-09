@@ -1,6 +1,7 @@
 // Lets the restricted `app_api` role log in, with a new random password, and writes the function's connection string
 // to .env.function (git-ignored). Run again to rotate the password; deploy the function afterwards.
 //   node --env-file=.env db/api-login.ts https://workshop.example.com,https://other.example.com
+// Set FUNCTION_ENV_FILE to write another file (production uses .env.function.production, so the two never mix).
 // DATABASE_URL_UNPOOLED is the owner's direct connection and DATABASE_URL the pooled one (`neon env pull` writes both).
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -28,7 +29,7 @@ try {
 const url = new URL(pooled)
 url.username = 'app_api'
 url.password = password
-const file = '.env.function'
+const file = process.env.FUNCTION_ENV_FILE ?? '.env.function'
 const kept = existsSync(file) ? readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => l && !/^(APP_DATABASE_URL|APP_ORIGINS)=/.test(l)) : []
 writeFileSync(file, [...kept, `APP_DATABASE_URL=${url.toString()}`, `APP_ORIGINS=${origins}`].join('\n') + '\n')
-console.log('app_api can log in. Connection string and allowed origins written to .env.function.')
+console.log('app_api can log in. Connection string and allowed origins written to ' + file + '.')

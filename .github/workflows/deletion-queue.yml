@@ -1,0 +1,34 @@
+name: Account deletion queue
+
+# Removes the sign-in of every account that asked to be deleted. The key lives only in the protected environment below,
+# which only `main` may use, and the database login can call five queue functions and nothing else.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: account-deletion
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: account-deletion
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev
+      # Fails the run (and so emails the owner) when a deletion is overdue or keeps failing.
+      - run: node db/process-deletions.ts
+        env:
+          DELETION_DATABASE_URL: ${{ secrets.DELETION_DATABASE_URL }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          NEON_BRANCH_ID: ${{ vars.NEON_BRANCH_ID }}
