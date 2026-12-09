@@ -32,12 +32,8 @@ export function buildHeaders(api) {
 /sw.js
   Cache-Control: no-cache
 
-# no-transform stops Cloudflare injecting its analytics script, which our policy forbids and we do not want.
-/
-  Cache-Control: no-cache, no-transform
-
 /index.html
-  Cache-Control: no-cache, no-transform
+  Cache-Control: no-cache
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
