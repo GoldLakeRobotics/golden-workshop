@@ -1,6 +1,6 @@
 # Golden Workshop: Specification
 
-Version 3.2, 2026-12-06. Direction approved. Open: O16 (domain), O17 (account deletion). Milestone 1.5 waits for the hosting gate (1.4b). **This is the single source of truth for development.** Change it before changing behaviour. Progress is tracked in [PROGRESS.md](../PROGRESS.md).
+Version 3.3, 2026-12-09. Hosting and sign-in verified on the real domain (1.4b), except real iPhone and Safari, which the owner deferred. Milestone 1.5 needs approval.
 
 Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions · 20 Cloud platform · 21 Cloud data model · 22 Accounts and authorization · 23 Offline cache and sync · 24 Moving local data · 25 Object storage · 26 Security and testing · 27 Cost and usage limits · 28 Neon setup
 
@@ -63,7 +63,7 @@ Browser (static app from GitHub Pages)
 - `poc/`: throwaway code from milestone 1.4; not part of the app or its build.
 
 **Hosting**
-- Source, tests and deployment stay on GitHub (`golden-workshop`, Gold Lake Robotics). **Decided:** the frontend moves to Cloudflare Pages as **static hosting only** (no Pages Functions or Workers), deployed by GitHub Actions through Direct Upload, so failing tests block it. The GitHub Pages site stays up for at least six months, unchanged except for a moving notice (section 14).
+- Source, tests and deployment stay on GitHub (`golden-workshop`, Gold Lake Robotics). **Decided and running:** the frontend is on Cloudflare, as **static files only** (a Worker with assets and no script; no Pages Functions, Workers code or bindings), deployed by GitHub Actions with `wrangler deploy`, so failing tests block it. It lives at `https://workshop.goldlakerobotics.com`. The root domain is reserved for a future Gold Lake Robotics website. The GitHub Pages site stays up for at least six months, with a moving notice (section 14).
 - One build-time base path feeds Vite `base`, the PWA manifest and the service worker.
 - All Pages sites of one account share an **origin**: they share browser storage and, once accounts exist, would be able to use a signed-in user's session. Public accounts launch only on a dedicated custom subdomain, with the API on a sibling subdomain (O9, O16).
 - Moving to another address leaves device-only data at the old one. Any move happens before accounts launch, with an export prompt.
@@ -410,7 +410,7 @@ Each milestone runs, deploys and needs approval before the next. 1.1–1.3 are c
 |---|---|---|
 | 1.1–1.3 | Foundation, robots, backup and images (**done**) | |
 | 1.4 | Neon proof of concept (**done**; [results](POC-1.4.md)) | Go, with a shared domain required |
-| 1.4b | **Hosting and sign-in gate** ([steps](HOSTING-SETUP.md)): domain, Cloudflare Pages, API subdomain, headers, sign-in tested on the real domain and devices, data moved from the old address | Every check in HOSTING-SETUP step 5 passes, including iPhone Safari. **1.5 does not start before this** |
+| 1.4b | **Hosting and sign-in gate** ([record](HOSTING-SETUP.md)): done 2026-12-09 on `test-app`/`test-api` and `workshop`. Not covered: real iPhone and Safari (deferred by the owner), the production Neon project and `api.` | Passed |
 | 1.5 | Database foundation: migrations, schema for workspaces, settings and robots, restricted role, policies, API skeleton, quotas, rate limits, CI branches | E1, E2, E11, E12 pass; no visible app change |
 | 1.6 | Accounts: register, verify, sign in and out, password reset, approval gate, per-account device storage, account deletion | E1–E4 |
 | 1.7 | Sync of robots and settings; copy device data to an account; conflicts | E5–E9 |
@@ -550,9 +550,9 @@ Publishing designs, community component submissions with approval, attachments, 
 | O12 | Early cloud users | **Decided:** administrator approval |
 | O13 | Email sender | **Decided:** Neon's during development; review before release |
 | O14 | Authentication | **Decided:** managed auth, forwarded by our function |
-| O15 | Frontend host | **Decided:** Cloudflare Pages, static only; GitHub for source and testing |
-| O16 | Domain name | Open: the owner is buying one (Cloudflare Registrar); needed to start 1.4b. Names `app.`, `api.`, and for testing `test-app.`, `test-api.` |
-| O17 | Neon API key for account deletion | Proposed: the function never holds it; a scheduled GitHub Actions job holds it and works from a deletion queue (22). Alternative: a function secret |
+| O15 | Frontend host | **Decided:** Cloudflare, static files only; GitHub for source, tests and deployment |
+| O16 | Domain | **Decided:** `goldlakerobotics.com` (Cloudflare Registrar). `workshop.` and `api.` for production, `test-app.` and `test-api.` for testing, root reserved |
+| O17 | Neon API key for account deletion | **Decided:** the public function never holds it. A scheduled job works from a deletion queue (22) |
 
 The separate "original feature specification" mentioned earlier is superseded: this document, built from the supplied requirements, is authoritative.
 
@@ -592,7 +592,9 @@ With the app and Neon on unrelated sites, WebKit (Safari's engine) does not keep
 - Recommended (O14): managed auth, forwarded by the function so its cookie belongs to the API's domain. The forwarder passes only the platform-observed client address.
 - Fallback: self-hosted Better Auth in the function (works, but has no Neon email sender and must be maintained by us).
 - Tokens in browser storage are not used while a shared domain is available.
-- Still to verify before 1.6: real Safari and iPhone, the real subdomains, verification and reset emails, browser restart, and whether managed rate limits count visitors separately behind the forwarder.
+- **Verified on the real domain (2026-12-09):** with the app on `test-app.goldlakerobotics.com` and the API on `test-api.goldlakerobotics.com`, sign-in survives a reload and a new tab in Chromium, WebKit and an iPhone profile, with third-party cookies blocked, and the cookie is first-party. Email verification codes and password reset (link back to the app) work with Neon's shared sender. The first request after idle takes about 1 s.
+- Still to verify before public launch: real iPhone and Safari (deferred by the owner), browser restart and multi-day sessions, and whether managed rate limits count visitors separately behind the forwarder (the address is forwarded; tested from one network).
+- Neon's shared sender says `golden-workshop-dev` and `auth@mail.myneon.app`; production needs its own application name, and a custom sender is still open (O13).
 
 ## 21. Cloud data model
 
@@ -653,7 +655,14 @@ Foreign keys include `workspace_id`, so no row can point into another workspace.
 
 Our own membership tables are used instead of the beta Organization plugin: policies need the data in the database, and token role claims stay stale for up to 15 minutes.
 
-**Account deletion.** In the app, confirmed by re-entering the password and offering a backup first. The function verifies the password, then refuses while the user is the only owner of a shared workspace with other members (transfer or delete first); deletes solely owned workspaces, rows and objects; removes memberships and profile; deletes the auth user; the app clears device databases. Managed auth offers no self-service deletion; removing a sign-in needs a Neon API key. The narrowest key Neon offers is project-scoped with Editor rights, which can change or delete everything in that project, so it is the most sensitive secret. Proposed (O17): the internet-facing function never holds it. The function deletes the data at once, marks the user deleted (all later requests refused, which also covers tokens valid for up to 15 minutes) and queues the user ID; a scheduled GitHub Actions job in a `main`-only environment, using a database role limited to that queue, removes the sign-in with the key within a day. Keys are created only in the Console, one per purpose, renewed yearly. Deleted data remains in Neon's restore history for up to 6 hours, and in any manual snapshot until that is replaced. `updated_by` in shared workspaces shows "deleted user".
+**Account deletion.** In the app, confirmed by re-entering the password and offering a backup first. The function verifies the password, then refuses while the user is the only owner of a shared workspace with other members (transfer or delete first); deletes solely owned workspaces, rows and objects; removes memberships and profile; deletes the auth user; the app clears device databases. Managed auth offers no self-service deletion; removing a sign-in needs a Neon API key. The narrowest key Neon offers is project-scoped with Editor rights, which can change or delete everything in that project, so it is the most sensitive secret. Decided (O17): the internet-facing function never holds it. Keys are created only in the Console, one per purpose, renewed yearly.
+
+**Deletion queue.** Deleting data and queueing the sign-in removal happen in one database transaction, so neither can occur without the other.
+- `app.deletion_queue(user_id pk, requested_at, state pending|done, attempts, next_attempt_at, last_error, completed_at)`. The profile is marked `deleted`: every later request, including with a token valid for up to 15 minutes, is refused, and the same email cannot register again until the sign-in is gone (the app says deletion is in progress).
+- A scheduled GitHub Actions job (daily, and on demand) runs in an environment limited to `main` that holds the project-scoped Neon key and a database role that can read and update only the queue. It claims due rows (`FOR UPDATE SKIP LOCKED`), calls Neon's user-deletion API, treats "already gone" as success, confirms the user no longer exists, then marks the row `done`.
+- **Retries:** a failure records the error text (never secrets), increases `attempts` and sets `next_attempt_at` with growing delay (1 h, 2 h, 4 h, up to 24 h). Rows are never abandoned.
+- **Visibility:** the job fails, which emails the repository owner, if any row is older than 48 hours or has 5 or more failed attempts, and prints counts of pending, done and failed. The app tells the person deletion is in progress or complete (`GET /v1/account/deletion`). Completed rows keep only the user ID and times, and are purged after 90 days.
+- **Limits:** removal normally finishes within a day. GitHub pauses scheduled workflows after 60 days without repository activity, so the owner checks the job monthly. A test deletes a real test user through the queue, including a forced failure and retry, before 1.6 is accepted. Deleted data remains in Neon's restore history for up to 6 hours, and in any manual snapshot until that is replaced. `updated_by` in shared workspaces shows "deleted user".
 
 Workspace deletion and removal of a single record's content work the same way for owners.
 
@@ -752,7 +761,7 @@ Existing A, B, C and D criteria and `.gworkshop` tests remain.
 
 ## 28. Platform setup
 
-Development (`golden-workshop-dev`) exists; see [POC-1.4.md](POC-1.4.md). The owner's steps for the domain, Cloudflare Pages, the API subdomain, data move and real-domain testing are in [HOSTING-SETUP.md](HOSTING-SETUP.md). Never paste keys or connection strings into chat, issues or the repository.
+Development (`golden-workshop-dev`) exists; see [POC-1.4.md](POC-1.4.md). The record of the domain, Cloudflare, API subdomain and real-domain setup, with the remaining production steps, is in [HOSTING-SETUP.md](HOSTING-SETUP.md). Never paste keys or connection strings into chat, issues or the repository.
 
 **Production, before 1.6** (owner, Neon Console unless stated):
 1. Two-factor authentication on the Neon account.
