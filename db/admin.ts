@@ -15,7 +15,7 @@ await db.connect()
 try {
   if (command === 'pending' || command === 'list') {
     const { rows } = await db.query(
-      `SELECT u.email, p.status, p.created_at::date AS since FROM app.profiles p LEFT JOIN neon_auth."user" u ON u.id = p.user_id
+      `SELECT u.email, p.status, p.created_at::date AS since FROM app.profiles p LEFT JOIN neon_auth."user" u ON u.id::text = p.user_id
         WHERE $1 OR p.status = 'pending' ORDER BY p.created_at`, [command === 'list'])
     console.table(rows)
   } else {

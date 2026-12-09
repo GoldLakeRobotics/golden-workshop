@@ -14,7 +14,9 @@ const env = Object.fromEntries(
 for (const key of ['APP_DATABASE_URL', 'APP_ORIGINS']) if (!env[key]) throw new Error(`${envFile} has no ${key}; run db/api-login.ts first.`)
 
 const args = ['functions', 'deploy', 'api', '--project-id', project, '--branch', process.argv[2] ?? 'main', '--src', 'functions/api/index.ts', '--wait']
-for (const key of ['APP_DATABASE_URL', 'APP_ORIGINS', 'REGISTRATION_OPEN']) if (env[key]) args.push('--env', `${key}=${env[key]}`)
+for (const key of ['APP_DATABASE_URL', 'APP_ORIGINS']) args.push('--env', `${key}=${env[key]}`)
+// Neon keeps a setting that a later deploy leaves out, so registration is always stated: closed unless the file says true.
+args.push('--env', `REGISTRATION_OPEN=${env.REGISTRATION_OPEN === 'true'}`)
 
 // The CLI is a .cmd file on Windows, which cannot be started safely with arguments that hold secrets, so run its script with node.
 const root = spawnSync('npm', ['root', '-g'], { encoding: 'utf8', shell: process.platform === 'win32' }).stdout.trim()

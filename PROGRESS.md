@@ -7,12 +7,12 @@
 - **1.3 Backup** (2026-12-05): database schema 2, `.gworkshop` export and restore, safety copies, backup reminder, storage status, cover images.
 - **1.4 Neon proof of concept** (2026-12-05): spec 3.1; throwaway code in `poc/`; development project only. App unchanged.
 - **1.5 Database foundation** (2026-12-09): migrations, schema, restricted role, RLS, quotas, rate limits, API skeleton on the development branch; GitHub Pages retired. Spec 3.4 section 29.
-- **1.6 Accounts** (2026-12-09): sign-in forwarder, registration gate, approval, account page and status, per-account device data, deletion with the queue and its scheduled job; production Neon project created, function deployed with registration closed. Spec 3.5 section 30.
+- **1.6 Accounts** (2026-12-09): sign-in forwarder, registration gate, approval, account page and status, per-account device data, deletion with the queue and its scheduled job; production verified (2026-12-09): `api.goldlakerobotics.com` live, owner account registered and approved, password reset, session persistence, and a real account deletion through the queue; registration closed. Spec 3.5 section 30.
 - **1.4b Hosting and sign-in gate** (2026-12-09): `workshop.goldlakerobotics.com` on Cloudflare (static, deployed by Actions); sign-in, emails, isolation, headers, offline and data move verified on the real domain. Real iPhone/Safari deferred. Record: [docs/HOSTING-SETUP.md](docs/HOSTING-SETUP.md).
 
 ## Next
 - **1.7** (needs approval): synchronization and moving local projects (only with explicit permission).
-- **Owner steps for 1.6:** add the DNS CNAME for `api` (docs/HOSTING-SETUP.md); create the project-scoped Neon API key and save it as secret `NEON_API_KEY` in GitHub environment `account-deletion`; open registration briefly to register your account, approve it with `db/admin.ts`, then close it again; delete the `golden-workshop-test` Worker and `test-api` DNS record.
+- **Owner:** delete the Cloudflare Worker `golden-workshop-test` and the `test-api` DNS record (open since 1.5). Production registration is closed; to let a beta tester in, follow docs/HOSTING-SETUP.md.
 - Before public launch: real iPhone/Safari test; email sender (O13); renew the Cloudflare token before 2027-12-06.
 
 ## Decisions
@@ -32,8 +32,8 @@
 - Restore replaces everything; no merge until `.grobot` (1.7).
 - Part weight and dimension unit preferences have no screen that uses them until parts exist.
 - Manual exchange rates: conversion logic only, no screen (later milestone).
-- The deletion job has run only against a pretend Neon API; the first real deletion needs the Neon key (owner step above).
-- Development sign-in does not require email verification; production does.
+- The deletion job's real success path is verified on production (disposable account); its failure and retry path is tested only against a pretend Neon API.
+- Development sign-in does not require email verification; production does. Only the owner's account exists on production.
 - Changing password and email from inside the app is not built yet (forgot-password covers it).
 - Own weight classes can be added and removed, not renamed.
 - Not checked: real device install (Android, iOS), Firefox, Safari (including its JPEG fallback for cover images).
