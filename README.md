@@ -1,6 +1,6 @@
 # Golden Workshop
 
-Free, open-source combat robot engineering and management app from Gold Lake Robotics. Static, client-side and offline-capable; no accounts or backend. Early development: see [PROGRESS.md](PROGRESS.md). Requirements are in [docs/SPECIFICATION.md](docs/SPECIFICATION.md).
+Free, open-source combat robot engineering and management app from Gold Lake Robotics. Works offline in the browser without an account; an optional account (Neon backend, in development) will add sync across devices. Early development: see [PROGRESS.md](PROGRESS.md). Requirements are in [docs/SPECIFICATION.md](docs/SPECIFICATION.md).
 
 ## Data and backups
 
@@ -15,7 +15,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints; the app is served under `/golden-workshop/`. The service worker (offline use, updates) only runs in a production build:
+Open the URL Vite prints; the service worker (offline use, updates) only runs in a production build:
 
 ```
 npm run build
@@ -33,9 +33,19 @@ npm run check                     # types, lint, unit tests, build, browser test
 
 ## Deploy
 
-Live at https://goldlakerobotics.github.io/golden-workshop/. `.github/workflows/ci.yml` checks every pull request and deploys `main` to GitHub Pages.
+Live at https://workshop.goldlakerobotics.com. `.github/workflows/ci.yml` checks every pull request; on `main`, once the checks pass, it deploys the static files to Cloudflare. The backend (database, API, accounts) runs on Neon: see `docs/SPECIFICATION.md` sections 20 to 28.
 
-For a fork, set Settings → Pages → Source to **GitHub Actions**. CI sets the subpath from the repository name. To build for another path locally, set `BASE_PATH` (for example `/my-fork/`); in Git Bash also set `MSYS_NO_PATHCONV=1`.
+## Database and API
+
+`db/migrations` holds the Postgres schema for the cloud features, `functions/api` the Neon Function that serves it. The app does not use either yet (accounts arrive in milestone 1.6). Specification section 29 describes them.
+
+```
+npm run db:migrate                                  # applies new migrations to the database in .env
+node --env-file=.env db/api-login.ts <origins>      # lets the restricted role log in; writes .env.function
+node functions/deploy.ts <branch>                   # deploys the function (needs NEON_PROJECT_ID)
+```
+
+`.env` comes from `neon env pull` and `.env.function` from `db/api-login.ts`; both are git-ignored. The database and API tests need a Postgres where they may create databases: in CI a service container, locally set `TEST_DATABASE_URL` to the direct connection string of a throwaway Neon branch. Without it they are skipped and say so.
 
 ## Icons
 

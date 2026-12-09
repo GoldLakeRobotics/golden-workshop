@@ -4,16 +4,12 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
 import pkg from './package.json' with { type: 'json' }
 
-// The one place the GitHub Pages subpath is set. CI passes the repository name.
-const base = process.env.BASE_PATH ?? '/golden-workshop/'
+// The app is served from the root of https://workshop.goldlakerobotics.com.
+const base = '/'
 
 export default defineConfig({
   base,
-  define: {
-    __APP_VERSION__: JSON.stringify(pkg.version),
-    // Set only on the old GitHub Pages build while people move to the new address.
-    __MOVED_TO__: JSON.stringify(process.env.NEW_APP_ORIGIN ?? ''),
-  },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [
     react(),
     tailwindcss(),
@@ -37,12 +33,12 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // The origin is shared with other GitHub Pages sites, so name the caches.
         cacheId: 'golden-workshop',
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
         cleanupOutdatedCaches: true,
       },
     }),
   ],
-  test: { environment: 'jsdom', include: ['tests/**/*.test.{ts,tsx}'] },
+  // The database tests start real databases, which is slower than the rest.
+  test: { environment: 'jsdom', include: ['tests/**/*.test.{ts,tsx}'], testTimeout: 30_000, hookTimeout: 120_000 },
 })

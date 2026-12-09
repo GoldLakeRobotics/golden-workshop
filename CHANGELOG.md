@@ -4,8 +4,8 @@
 
 - Added the Neon backend plan, a throwaway proof of concept (`docs/POC-1.4.md`) and hosting setup steps (`docs/HOSTING-SETUP.md`).
 - The page no longer contains an inline script (needed for a strict security policy); the theme still applies before first paint.
-- The app is also served at https://workshop.goldlakerobotics.com, deployed automatically after the tests pass. The GitHub Pages address keeps working.
-- Optional moving notice for the old address.
+- The app now lives at https://workshop.goldlakerobotics.com, deployed automatically after the tests pass. The old GitHub Pages address has been switched off; use Restore on the new address to bring in a backup file.
+- Groundwork for accounts and sync (no visible change): database schema with access rules, limits, an API skeleton and a check that the built site contains no secrets.
 
 ## 0.3.0 (2026-12-05)
 

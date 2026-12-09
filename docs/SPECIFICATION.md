@@ -1,6 +1,6 @@
 # Golden Workshop: Specification
 
-Version 3.3, 2026-12-09. Hosting and sign-in verified on the real domain (1.4b), except real iPhone and Safari, which the owner deferred. Milestone 1.5 needs approval.
+Version 3.4, 2026-12-09. Milestone 1.5 (database foundation) done. The GitHub Pages site is retired; `https://workshop.goldlakerobotics.com` is the permanent address. Milestone 1.6 needs approval.
 
 Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions · 20 Cloud platform · 21 Cloud data model · 22 Accounts and authorization · 23 Offline cache and sync · 24 Moving local data · 25 Object storage · 26 Security and testing · 27 Cost and usage limits · 28 Neon setup
 
@@ -12,7 +12,7 @@ Golden Workshop is a free, open-source combat robot engineering and management a
 
 It **replaces Golden Calculator**, reusing calculation logic and tests where they hold up, not its interface or architecture.
 
-**Always true:** free and open source; the frontend is static files on GitHub Pages; the app is fully usable without an account, with data on the device; an account adds sync, other devices and sharing; projects are private by default; offline editing keeps working; `.gworkshop` export is always available; no telemetry; no secret ever reaches the browser. The only backend provider is Neon (section 20).
+**Always true:** free and open source; the frontend is static files on Cloudflare; the app is fully usable without an account, with data on the device; an account adds sync, other devices and sharing; projects are private by default; offline editing keeps working; `.gworkshop` export is always available; no telemetry; no secret ever reaches the browser. The only backend provider is Neon (section 20).
 
 
 **Priority order:** 1. data safety, 2. BOM, weight and cost, 3. calculators, 4. inventory and purchasing, 5. everything else.
@@ -27,7 +27,7 @@ It **replaces Golden Calculator**, reusing calculation logic and tests where the
 | Area | Choice |
 |---|---|
 | UI | React, TypeScript, Vite, Tailwind, Lucide. Native elements first; shadcn/ui only where they fall short |
-| Routing | React Router with hash routing (`/#/robots/:id`) so refresh and deep links work on Pages |
+| Routing | React Router with hash routing (`/#/robots/:id`) so refresh and deep links work on static hosting |
 | Device data | IndexedDB through Dexie. **The UI reads and writes only here**; sync moves changes to and from Neon in the background |
 | Cloud data | Neon Lakebase Postgres, authoritative for synced workspaces and the official library |
 | Accounts | Neon Managed Better Auth |
@@ -41,7 +41,7 @@ It **replaces Golden Calculator**, reusing calculation logic and tests where the
 | State | Dexie live queries and component state; no global state library |
 
 ```
-Browser (static app from GitHub Pages)
+Browser (static app from Cloudflare)
   UI ── repositories ── Dexie (one database per workspace)
                            │
                         sync engine ── HTTPS + session cookie
@@ -63,12 +63,11 @@ Browser (static app from GitHub Pages)
 - `poc/`: throwaway code from milestone 1.4; not part of the app or its build.
 
 **Hosting**
-- Source, tests and deployment stay on GitHub (`golden-workshop`, Gold Lake Robotics). **Decided and running:** the frontend is on Cloudflare, as **static files only** (a Worker with assets and no script; no Pages Functions, Workers code or bindings), deployed by GitHub Actions with `wrangler deploy`, so failing tests block it. It lives at `https://workshop.goldlakerobotics.com`. The root domain is reserved for a future Gold Lake Robotics website. The GitHub Pages site stays up for at least six months, with a moving notice (section 14).
-- One build-time base path feeds Vite `base`, the PWA manifest and the service worker.
-- All Pages sites of one account share an **origin**: they share browser storage and, once accounts exist, would be able to use a signed-in user's session. Public accounts launch only on a dedicated custom subdomain, with the API on a sibling subdomain (O9, O16).
-- Moving to another address leaves device-only data at the old one. Any move happens before accounts launch, with an export prompt.
+- Source, tests and deployment stay on GitHub (`golden-workshop`, Gold Lake Robotics). **Decided and running:** the frontend is on Cloudflare, as **static files only** (a Worker with assets and no script; no Pages Functions, Workers code or bindings), deployed by GitHub Actions with `wrangler deploy`, so failing tests block it. It lives at `https://workshop.goldlakerobotics.com`. The root domain is reserved for a future Gold Lake Robotics website. The GitHub Pages site and its moving notice were retired on 2026-12-09 (the owner was its only user). The app is served from the root path, so there is no base-path setting.
+- Sites on one registrable domain must not share a session: the app has its own subdomain, with the API on a sibling subdomain (O9, O16).
+- Moving to another address leaves device-only data at the old one. Any later move happens before accounts launch, with an export prompt and the backup steps of section 14.
 
-**CI/CD (GitHub Actions).** Pull requests: type-check, lint, unit tests, validation, build, Playwright; database and policy tests on a temporary Neon branch of the development project (not for forks, which get no secrets). `main`: the same, then database migrations (production, with manual approval), Function deploy, Pages deploy. Any failure stops the later steps. Migrations are backward compatible with the previous app version, because cached apps keep running.
+**CI/CD (GitHub Actions).** Pull requests: type-check, lint, unit tests, validation, build, Playwright; secret scan of the build; database, policy and API tests on a Postgres 18 service container (no secrets, so forks can run them). `main`: the same, then the Cloudflare deploy in the `cloudflare-production` environment. Until 1.6 the owner applies production migrations and deploys the function from their computer (`db/migrate.ts`, `functions/deploy.ts`); automating them needs a Neon key in GitHub and is decided then. Any failure stops the later steps. Migrations are backward compatible with the previous app version, because cached apps keep running.
 
 
 ## 3. Interface
@@ -395,7 +394,7 @@ Envelope: `{ format, formatVersion, appVersion, exportedAt, data }`, UTF-8 JSON,
 - Handle a second open tab during upgrade, and an older cached app meeting a newer database or server (ask to update; never reset, and never push with an outdated schema).
 - Service worker precaches app assets only. It never caches API, auth or storage responses. No CDN.
 - Update notice; the user chooses when to reload, and pending edits are saved first.
-- **Moving address.** Data belongs to an address. While the old address is kept, it shows a notice (set with `NEW_APP_ORIGIN` at build time) pointing to the new one and to the backup steps; nothing is deleted or changed there. Moving data uses backup and restore.
+- **Moving address.** Data belongs to an address. A move uses backup and restore, and was verified record for record from the GitHub Pages address to `workshop.goldlakerobotics.com` (milestone 1.4b). There is no moving-notice feature.
 - Production pages are served with a content security policy (script and connections only to the app and its API), `nosniff`, no referrer, no framing and HSTS, written by `scripts/headers.mjs`. The page therefore has no inline script.
 - "Where is my data?" page: without an account, in this browser only. With one, also in Neon (region named). States what is stored (email, name, content, images), that GitHub and Neon keep ordinary service logs, how to export and delete, and that data on the device is not encrypted by the app.
 
@@ -411,7 +410,7 @@ Each milestone runs, deploys and needs approval before the next. 1.1–1.3 are c
 | 1.1–1.3 | Foundation, robots, backup and images (**done**) | |
 | 1.4 | Neon proof of concept (**done**; [results](POC-1.4.md)) | Go, with a shared domain required |
 | 1.4b | **Hosting and sign-in gate** ([record](HOSTING-SETUP.md)): done 2026-12-09 on `test-app`/`test-api` and `workshop`. Not covered: real iPhone and Safari (deferred by the owner), the production Neon project and `api.` | Passed |
-| 1.5 | Database foundation: migrations, schema for workspaces, settings and robots, restricted role, policies, API skeleton, quotas, rate limits, CI branches | E1, E2, E11, E12 pass; no visible app change |
+| 1.5 | Database foundation: migrations, schema for workspaces, settings and robots, restricted role, policies, API skeleton, quotas, rate limits, CI branches (**done** 2026-12-09, section 29) | E1, E2, E11, E12 pass; no visible app change |
 | 1.6 | Accounts: register, verify, sign in and out, password reset, approval gate, per-account device storage, account deletion | E1–E4 |
 | 1.7 | Sync of robots and settings; copy device data to an account; conflicts | E5–E9 |
 | 1.8 | Cover images in Object Storage | E10 |
@@ -537,7 +536,7 @@ Publishing designs, community component submissions with approval, attachments, 
 | O6 | Include the matched-wheel "Alex Drive" tool | No; consider later as an advanced drivetrain section | Phase 2 |
 | O7 | Underlying JVN formulas | Use 10.2; revise if the spreadsheet file is supplied | Phase 2 |
 
-**Resolved (2026-12-05):** Neon is the only backend provider, starting on the Free plan; Dexie stays for offline use; GitHub Pages stays for the frontend.
+**Resolved (2026-12-05):** Neon is the only backend provider, starting on the Free plan; Dexie stays for offline use; the frontend moved from GitHub Pages to Cloudflare static hosting on 2026-12-09.
 
 **Decided 2026-12-05**, and still open:
 
@@ -775,3 +774,14 @@ Development (`golden-workshop-dev`) exists; see [POC-1.4.md](POC-1.4.md). The re
 9. Before release: email sender decision (O13), Neon production checklist, snapshot.
 
 Roles, tables, policies, functions and storage credentials are created by migrations and deploys, not by hand.
+
+## 29. Database foundation as built (milestone 1.5)
+
+- **Migrations:** `db/migrations/NNNN_name.sql`, applied once each in order by `db/migrate.ts` with the owner connection, each in its own transaction, recorded in `app.migrations`. Applied files are never edited. Migrations run from a person's computer or CI, never from the function.
+- **Tables:** `profiles`, `workspaces`, `workspace_members`, `workspace_settings`, `robots` (section 21 columns, limits as `CHECK`s that match `src/domain/robot.ts`), and `rate_limits`. `user_id` is text with no foreign key into the managed `neon_auth` schema, so tests run on any Postgres. RLS is enabled and forced on all of them.
+- **Writes the API role has:** change `display_name` and `preferences` of its own active profile; rename a workspace (owners); change settings (owners, editors); insert and update robots (owners, editors). It has no `DELETE` anywhere (deletion is a tombstone, later), no write to members, and never writes `owner_id`, `status`, `limits`, `version`, `seq`, `updated_by`, `created_at` or `workspace_id` after creation. A trigger sets `version`, `seq` (from the workspace's `change_seq`, under a row lock), `updated_at` and `updated_by`.
+- **Creating workspaces:** only `app.create_workspace(owner, name, kind, currency)`, which makes the workspace, its owner membership and its settings together. It is not granted to the API role; account approval (1.6) calls it as the owner. A person has at most one personal workspace.
+- **Quotas in the database** (by trigger, with row locks so concurrent requests cannot both take the last place; messages are written for people; error code 54000): 3 workspaces owned per person, 100 robots per workspace. Overrides go in `limits` on the profile or workspace and can be set only by an administrator with SQL. Other limits of section 27 arrive with the features they limit.
+- **API skeleton** (`functions/api`, Hono, TypeScript): `GET /health`; under `/v1`, a bearer token verified against the managed auth keys, an origin check for anything but GET, 300 requests a minute per address (the address the platform appends, never one the caller claims) and 120 per user, a 1 MiB body limit, JSON errors that reveal nothing, and no cookies. Routes: `/v1/me`, `/v1/workspaces`, `/v1/workspaces/:id/robots` (read only; a workspace the caller cannot see answers 404 like one that does not exist). The sign-in forwarder, writes and sync arrive with 1.6 and 1.7.
+- **Tests:** `tests/db` and `tests/api` run against a database made fresh per test file from the real migrations, connecting as the real restricted role. CI uses a Postgres 18 service container; developers point `TEST_DATABASE_URL` at a throwaway Neon branch. `npm run scan` fails the build if the built output holds secrets. E1, E2, E11 and E12 are covered; where a route does not exist yet, E1 and E2 are tested at the database. This replaces running CI against a Neon branch (section 26), which would need a Neon API key stored in GitHub; that is reconsidered with the deletion key in 1.6.
+- **Environments:** `golden-workshop-dev` keeps its `main` branch as the 1.4 record. Work goes on branch `development`, whose `app` schema was rebuilt by the migration, with its own managed sign-in and function `api`. Production is created before 1.6 (section 28).

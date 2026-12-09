@@ -6,10 +6,11 @@
 - **1.2 Robots** (2026-12-03): mass and length units, money, Dexie database (schema 1) with migrations, robot management, weight classes, Overview and Notes.
 - **1.3 Backup** (2026-12-05): database schema 2, `.gworkshop` export and restore, safety copies, backup reminder, storage status, cover images.
 - **1.4 Neon proof of concept** (2026-12-05): spec 3.1; throwaway code in `poc/`; development project only. App unchanged.
+- **1.5 Database foundation** (2026-12-09): migrations, schema, restricted role, RLS, quotas, rate limits, API skeleton on the development branch; GitHub Pages retired. Spec 3.4 section 29.
 - **1.4b Hosting and sign-in gate** (2026-12-09): `workshop.goldlakerobotics.com` on Cloudflare (static, deployed by Actions); sign-in, emails, isolation, headers, offline and data move verified on the real domain. Real iPhone/Safari deferred. Record: [docs/HOSTING-SETUP.md](docs/HOSTING-SETUP.md).
 
 ## Next
-- **1.5** (needs approval): database foundation on the production Neon project, with `api.goldlakerobotics.com`. Component library is 1.9.
+- **1.6** (needs approval): accounts. First create the production Neon project and `api.goldlakerobotics.com` (spec section 28), then the deletion queue.
 - Before public launch: real iPhone/Safari test; email sender (O13); renew the Cloudflare token before 2027-12-06.
 
 ## Decisions

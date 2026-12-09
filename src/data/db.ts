@@ -4,7 +4,7 @@ import type { Settings } from '../domain/settings'
 import type { StoredImage } from './images'
 import { takePreMigrationSnapshot, type Snapshot } from './snapshotStore'
 
-// The origin is shared with other GitHub Pages sites, so the name must be unique.
+// One database per origin; later per-account databases extend this name.
 export const DB_NAME = 'golden-workshop'
 
 export interface Migration {
