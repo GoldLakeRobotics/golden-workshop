@@ -5,6 +5,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import type pg from 'pg'
 import { z } from 'zod'
+import { robotRoutes, units } from './robots.ts'
 
 export interface Deps {
   /** A pool that connects as the restricted `app_api` role. */
@@ -46,8 +47,8 @@ export class Fail extends Error {
 type Query = (sql: string, values?: unknown[]) => Promise<pg.QueryResult>
 type Env = { Variables: { user: string } }
 
-const uuid = z.uuid()
-const nameBody = z.object({ displayName: z.string().trim().min(1).max(100).nullable() }).strict()
+const meBody = z.strictObject({ displayName: z.string().trim().min(1).max(100).nullable().optional(), preferences: units.optional() })
+  .refine((b) => b.displayName !== undefined || b.preferences !== undefined)
 const deleteBody = z.object({ password: z.string().min(1).max(200) }).strict()
 
 export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, limits: custom, fetchAuth = fetch }: Deps) {
@@ -108,7 +109,11 @@ export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, 
     c.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
   })
   app.onError((error, c) => {
-    if (error instanceof Fail) return c.json({ error: error.message, code: error.code }, error.status)
+    if (error instanceof Fail) {
+      // A version conflict carries the current record, so the app can show it without another request.
+      const current = (error as Fail & { current?: unknown }).current
+      return c.json({ error: error.message, code: error.code, ...(current !== undefined && { current }) }, error.status)
+    }
     const code = (error as { code?: string }).code
     // Only messages written by our own quota and account rules (54000, 55000) reach the person.
     if (code === '54000') return c.json({ error: error.message, code: 'LIMIT' }, 409)
@@ -169,8 +174,11 @@ export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, 
 
   // `status` is null for someone who has signed in but has no profile yet.
   const me = async (c: { get: (key: 'user') => string }) => {
-    const rows = await run(c, async (q) => (await q('SELECT status, display_name FROM app.profiles')).rows)
-    return { userId: c.get('user'), status: (rows[0]?.status as string | undefined) ?? null, displayName: (rows[0]?.display_name as string | null | undefined) ?? null }
+    const rows = await run(c, async (q) => (await q('SELECT status, display_name, preferences FROM app.profiles')).rows)
+    return {
+      userId: c.get('user'), status: (rows[0]?.status as string | undefined) ?? null, displayName: (rows[0]?.display_name as string | null | undefined) ?? null,
+      preferences: (rows[0]?.preferences as Record<string, string> | undefined) ?? {},
+    }
   }
   app.get('/v1/me', async (c) => c.json(await me(c)))
   // First contact: creates the pending profile. Safe to repeat.
@@ -179,8 +187,10 @@ export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, 
     return c.json(await me(c))
   })
   app.patch('/v1/me', async (c) => {
-    const input = await body(c, nameBody)
-    const updated = await run(c, (q) => q('UPDATE app.profiles SET display_name = $1', [input.displayName]))
+    const input = await body(c, meBody)
+    const updated = await run(c, (q) =>
+      q('UPDATE app.profiles SET display_name = CASE WHEN $1::boolean THEN $2 ELSE display_name END, preferences = preferences || $3::jsonb',
+        [input.displayName !== undefined, input.displayName ?? null, JSON.stringify(input.preferences ?? {})]))
     if (!updated.rowCount) throw new Fail(403, 'Your account has not been approved yet.', 'NOT_APPROVED')
     return c.json(await me(c))
   })
@@ -214,19 +224,7 @@ export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, 
     return c.json({ workspaces: rows })
   })
 
-  app.get('/v1/workspaces/:id/robots', async (c) => {
-    const id = uuid.safeParse(c.req.param('id'))
-    if (!id.success) throw new Fail(404, 'Not found.', 'NOT_FOUND')
-    const rows = await run(c, async (q) => {
-      // A workspace the caller cannot see looks exactly like one that does not exist.
-      if (!(await q('SELECT 1 FROM app.workspaces WHERE id = $1', [id.data])).rowCount) throw new Fail(404, 'Not found.', 'NOT_FOUND')
-      return (await q(
-        'SELECT id, name, status, version, seq FROM app.robots WHERE workspace_id = $1 AND purged_at IS NULL ORDER BY seq LIMIT $2',
-        [id.data, LIMIT.rows],
-      )).rows
-    })
-    return c.json({ robots: rows })
-  })
+  robotRoutes({ app, run, body, Fail, maxImport: 100 })
 
   app.notFound((c) => c.json({ error: 'Not found.', code: 'NOT_FOUND' }, 404))
   return app

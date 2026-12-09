@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Cloud workspace (approved accounts): your robots and notes are saved in your account as you work and are available on any device you sign in on. A switcher in the sidebar chooses between My workshop and This device, which works exactly as before. The top of the page shows Saving…, Saved, Save failed, Disconnected or Sign in again. Nothing you typed is lost if a save fails, the connection drops or your session ends; if the same robot was changed on another device you choose between using the latest or saving yours over it. Copy robots from this device, or add them from a backup file, whenever you like; nothing is copied automatically. Cover images stay on This device until a later release.
 - Added the Neon backend plan, a throwaway proof of concept (`docs/POC-1.4.md`) and hosting setup steps (`docs/HOSTING-SETUP.md`).
 - The page no longer contains an inline script (needed for a strict security policy); the theme still applies before first paint.
 - The app now lives at https://workshop.goldlakerobotics.com, deployed automatically after the tests pass. The old GitHub Pages address has been switched off; use Restore on the new address to bring in a backup file.

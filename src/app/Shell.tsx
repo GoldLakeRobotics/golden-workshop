@@ -2,6 +2,8 @@ import { Bot, Menu, Settings, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { AccountStatus } from '../features/account/AccountStatus'
+import { CloudBar, WorkspaceSwitcher } from '../features/workspace/CloudBar'
+import { useCloudLoader } from '../features/workspace/useWorkspace'
 import { Logo } from '../components/Logo'
 import { UpdateNotice } from '../components/UpdateNotice'
 import { DbGate } from './DbGate'
@@ -36,6 +38,7 @@ export function Shell() {
   const drawer = useRef<HTMLDialogElement>(null)
   const main = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
+  useCloudLoader()
 
   useEffect(() => drawer.current?.close(), [pathname])
 
@@ -66,6 +69,7 @@ export function Shell() {
               <X aria-hidden size={20} />
             </button>
           </div>
+          <WorkspaceSwitcher />
           <Navigation />
           <AccountStatus />
         </div>
@@ -75,6 +79,7 @@ export function Shell() {
         <div className="mb-4 px-1">
           <Logo />
         </div>
+        <WorkspaceSwitcher />
         <Navigation />
         <AccountStatus />
       </aside>
@@ -82,6 +87,7 @@ export function Shell() {
       <main ref={main} tabIndex={-1} className="min-w-0 flex-1 px-4 py-5 outline-none md:px-8">
         <div className="max-w-3xl">
           <DbGate>
+            <CloudBar />
             <Outlet />
           </DbGate>
         </div>

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { refreshAccount, saveDisplayName, signOut, type AccountState } from '../../cloud/account'
+import { discardUnsaved, flushAll, hasUnsaved } from '../../cloud/workspace'
 import { DeleteAccountDialog } from './DeleteAccountDialog'
 import { useSubmit } from './useSubmit'
 
@@ -51,6 +52,7 @@ function NameForm({ current }: { current: string | null }) {
 export function SignedIn({ account }: { account: Signed }) {
   const [deleting, setDeleting] = useState(false)
   const [checking, setChecking] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const status = STATUS_TEXT[account.status]
   const when = account.checkedAt ? new Date(account.checkedAt).toLocaleString() : null
   return (
@@ -100,7 +102,14 @@ export function SignedIn({ account }: { account: Signed }) {
         <h2 id="your-robots" className="section-title">
           Your robots
         </h2>
-        <p>Your robots, notes and images are stored in this browser only. Signing in has not uploaded anything, and nothing will be uploaded unless you choose to.</p>
+        {account.status === 'active' ? (
+          <p>
+            Your robots are kept in My workshop, in your account, and are saved as you work. The robots in this browser stay on this device; nothing was uploaded
+            when you signed in. Open Robots with My workshop selected to copy them across if you want to.
+          </p>
+        ) : (
+          <p>Your robots, notes and images are stored in this browser only. Signing in has not uploaded anything, and nothing will be uploaded unless you choose to.</p>
+        )}
       </section>
 
       {account.status === 'active' && (
@@ -117,7 +126,19 @@ export function SignedIn({ account }: { account: Signed }) {
           Sign out or delete
         </h2>
         <div className="flex flex-wrap gap-3">
-          <button type="button" className="button" onClick={() => void signOut()}>
+          <button
+            type="button"
+            className="button"
+            onClick={async () => {
+              await flushAll()
+              // Whatever could not be saved is lost with the sign-out, so ask first.
+              if (hasUnsaved() && !window.confirm('Some changes in My workshop are not saved yet and will be lost if you sign out. Sign out anyway?')) return
+              discardUnsaved()
+              setLeaving(true)
+              await signOut()
+            }}
+            disabled={leaving}
+          >
             Sign out
           </button>
           {account.status !== 'deleted' && (

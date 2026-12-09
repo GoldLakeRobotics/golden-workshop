@@ -3,7 +3,9 @@ import type { ThemePreference } from '../app/theme'
 import { useAction } from '../components/useAction'
 import { WeightInput, weightValue } from '../components/WeightInput'
 import { BackupSection } from '../features/backup/BackupSection'
-import { saveSettings, useSettings } from '../data/settings'
+import { CloudBackupSection } from '../features/backup/CloudBackup'
+import { Unavailable } from '../features/workspace/Unavailable'
+import { useWorkspace } from '../features/workspace/useWorkspace'
 import { COMMON_CURRENCIES } from '../domain/money'
 import type { Settings } from '../domain/settings'
 import { formatQuantity, LENGTH_UNITS, MASS_UNITS } from '../domain/units'
@@ -15,7 +17,7 @@ const UNIT_FIELDS = [
   { key: 'lengthUnit', label: 'Dimensions', units: LENGTH_UNITS },
 ] as const
 
-function WeightClasses({ settings, save }: { settings: Settings; save: (c: Partial<Settings>) => Promise<boolean> }) {
+function WeightClasses({ settings, save, canEdit }: { settings: Settings; save: (c: Partial<Settings>) => Promise<boolean>; canEdit: boolean }) {
   const [name, setName] = useState('')
   const [weight, setWeight] = useState(() => weightValue(null, settings.robotMassUnit))
   const valid = name.trim() !== '' && typeof weight.kg === 'number' && weight.kg > 0
@@ -38,6 +40,7 @@ function WeightClasses({ settings, save }: { settings: Settings; save: (c: Parti
               type="button"
               className="button"
               aria-label={`Remove ${c.name}`}
+              disabled={!canEdit}
               onClick={() => save({ weightClasses: settings.weightClasses.filter((x) => x.id !== c.id) })}
             >
               Remove
@@ -62,7 +65,7 @@ function WeightClasses({ settings, save }: { settings: Settings; save: (c: Parti
           <input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
         </label>
         <WeightInput label="Class limit" value={weight} onChange={setWeight} />
-        <button type="submit" className="button" disabled={!valid}>
+        <button type="submit" className="button" disabled={!valid || !canEdit}>
           Add class
         </button>
       </form>
@@ -71,10 +74,12 @@ function WeightClasses({ settings, save }: { settings: Settings; save: (c: Parti
 }
 
 export function DataSettings({ onThemeChange }: { onThemeChange: (theme: ThemePreference) => void }) {
-  const settings = useSettings()
+  const ws = useWorkspace()
+  const { settings, canEdit } = ws
   const { run, alert } = useAction()
+  if (ws.unavailable) return <Unavailable message={ws.unavailable} />
   if (!settings) return null
-  const save = (changes: Partial<Settings>) => run(() => saveSettings(changes))
+  const save = (changes: Partial<Settings>) => run(() => ws.saveSettings(changes))
 
   return (
     <>
@@ -87,7 +92,7 @@ export function DataSettings({ onThemeChange }: { onThemeChange: (theme: ThemePr
           {UNIT_FIELDS.map(({ key, label, units }) => (
             <label key={key} className="field mb-0">
               {label}
-              <select className="input" value={settings[key]} onChange={(e) => save({ [key]: e.target.value })}>
+              <select className="input" disabled={!canEdit} value={settings[key]} onChange={(e) => save({ [key]: e.target.value })}>
                 {units.map((u) => (
                   <option key={u}>{u}</option>
                 ))}
@@ -96,7 +101,7 @@ export function DataSettings({ onThemeChange }: { onThemeChange: (theme: ThemePr
           ))}
           <label className="field mb-0">
             Currency
-            <select className="input" value={settings.currency} onChange={(e) => save({ currency: e.target.value })}>
+            <select className="input" disabled={!canEdit} value={settings.currency} onChange={(e) => save({ currency: e.target.value })}>
               {[...new Set([settings.currency, ...COMMON_CURRENCIES])].map((c) => (
                 <option key={c}>{c}</option>
               ))}
@@ -105,12 +110,12 @@ export function DataSettings({ onThemeChange }: { onThemeChange: (theme: ThemePr
         </div>
         <p className="mt-2 text-xs text-muted">
           Changing units never changes stored values. Part weight and dimension units will apply to parts when they are added.
-          The currency is the default for new budgets.
+          The currency is the default for new budgets. {ws.mode === 'cloud' ? 'In My workshop the currency and weight classes belong to the workspace; units belong to your account.' : ''}
         </p>
       </section>
       {/* Remounts so the new-class field follows a changed unit preference. */}
-      <WeightClasses key={settings.robotMassUnit} settings={settings} save={save} />
-      <BackupSection onThemeChange={onThemeChange} />
+      <WeightClasses key={settings.robotMassUnit} settings={settings} save={save} canEdit={canEdit} />
+      {ws.mode === 'device' ? <BackupSection onThemeChange={onThemeChange} /> : <CloudBackupSection robotCount={ws.robots?.length ?? 0} />}
     </>
   )
 }

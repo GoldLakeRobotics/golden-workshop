@@ -9,9 +9,10 @@
 - **1.5 Database foundation** (2026-12-09): migrations, schema, restricted role, RLS, quotas, rate limits, API skeleton on the development branch; GitHub Pages retired. Spec 3.4 section 29.
 - **1.6 Accounts** (2026-12-09, approved): sign-in forwarder, registration gate, approval, account page and status, per-account device data, deletion with the queue and its scheduled job; production verified (2026-12-09): `api.goldlakerobotics.com` live, owner account registered and approved, password reset, session persistence, and a real account deletion through the queue; registration closed. Spec 3.5 section 30.
 - **1.4b Hosting and sign-in gate** (2026-12-09): `workshop.goldlakerobotics.com` on Cloudflare (static, deployed by Actions); sign-in, emails, isolation, headers, offline and data move verified on the real domain. Real iPhone/Safari deferred. Record: [docs/HOSTING-SETUP.md](docs/HOSTING-SETUP.md).
+- **1.7 Cloud workspace and robots** (2026-12-09): robots and settings saved in Neon with automatic saving, version checks, save and connection indicators, workspace switcher, copy from device / backup file, cloud backup download, sign-in-again dialog; migration 0003 on dev and production. Spec 3.7 section 31.
 
 ## Next
-- **1.7** (revised plan awaiting approval; spec 3.6, O18): cloud workspace and robots, cloud-first, no sync. Then 1.8 cover images in Postgres, 1.9 library, 1.10 BOM, 1.11 weight and cost, then calculators (Phase 2). `.grobot`, CSV, revisions and hardening (1.12, 1.13) are scheduled by the owner before public launch.
+- **1.8** cover images in the cloud (Neon Object Storage; WebP, 500 KB, 1600 px, 50 MB per workspace), then 1.9 library, 1.10 BOM, 1.11 weight and cost, then calculators. Awaiting approval of 1.7 first.
 - **Owner:** delete the Cloudflare Worker `golden-workshop-test` and the `test-api` DNS record (open since 1.5). Production registration is closed; to let a beta tester in, follow docs/HOSTING-SETUP.md.
 - Before public launch: real iPhone/Safari test; email sender (O13); renew the Cloudflare token before 2027-12-06.
 
@@ -28,8 +29,10 @@
 - CI installs Chromium without `--with-deps` (apt stalled the first run); add it back only if a library is missing.
 
 ## Outstanding
+- Cloud workspace: no cover images until 1.8; the workspace is read-only when disconnected (by design); only the personal workspace is shown, and shared workspaces have no screens.
+- Real Safari/iPhone check of the cloud save flow is still outstanding.
 - Backups are manual and unencrypted; the app cannot confirm a download was kept.
-- Restore replaces everything; no merge until `.grobot` (1.7).
+- Restore replaces everything on This device; for the cloud workspace a backup file can only be added.
 - Part weight and dimension unit preferences have no screen that uses them until parts exist.
 - Manual exchange rates: conversion logic only, no screen (later milestone).
 - The deletion job's real success path is verified on production (disposable account); its failure and retry path is tested only against a pretend Neon API.

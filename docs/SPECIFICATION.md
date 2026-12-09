@@ -1,8 +1,8 @@
 # Golden Workshop: Specification
 
-Version 3.6, 2026-12-09. Milestones 1.5 (database foundation) and 1.6 (accounts, section 30) done. **Simplified by the owner on 2026-12-09: signed-in users work cloud-first, with Neon as the only copy of their projects; no offline editing or synchronization of cloud projects (decision O18, sections 2, 23, 24 and the roadmap).** The GitHub Pages site is retired; `https://workshop.goldlakerobotics.com` is the permanent address.
+Version 3.7, 2026-12-09. Milestones 1.5 (database foundation), 1.6 (accounts, section 30) and 1.7 (cloud workspace, section 31) done. **Simplified by the owner on 2026-12-09: signed-in users work cloud-first, with Neon as the only copy of their projects; no offline editing or synchronization of cloud projects (decision O18, sections 2, 23, 24 and the roadmap).** The GitHub Pages site is retired; `https://workshop.goldlakerobotics.com` is the permanent address.
 
-Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions · 20 Cloud platform · 21 Cloud data model · 22 Accounts and authorization · 23 Cloud workspaces: saving and connection · 24 Copying device projects to the cloud · 25 Object storage · 26 Security and testing · 27 Cost and usage limits · 28 Neon setup · 29 Database foundation as built · 30 Accounts as built
+Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions · 20 Cloud platform · 21 Cloud data model · 22 Accounts and authorization · 23 Cloud workspaces: saving and connection · 24 Copying device projects to the cloud · 25 Object storage · 26 Security and testing · 27 Cost and usage limits · 28 Neon setup · 29 Database foundation as built · 30 Accounts as built · 31 Cloud workspace as built
 
 ---
 
@@ -35,7 +35,7 @@ It **replaces Golden Calculator**, reusing calculation logic and tests where the
 | Accounts | Neon Managed Better Auth |
 | Database access | **Only through our Neon Functions.** The browser never reaches the database or the Data API; row-level security applies behind the function (20.3) |
 | Server code | One Neon Function `api`: sign-in forwarding, data, images, administration, account deletion |
-| Files | Cover images in Postgres through the Function; Neon Object Storage only when attachments arrive (section 25) |
+| Files | Neon Object Storage, one private bucket: cover images from 1.8, attachments later (section 25) |
 | Validation | Zod at every boundary: import, server responses, library data, migration output. Database constraints repeat the essential rules |
 | Tables, CSV, charts | TanStack Table, Papa Parse; Recharts when first needed, loaded lazily |
 | App shell | Vite PWA: the app loads offline and the device workspace works; prompt-to-update, never a silent reload. Cloud workspaces need a connection |
@@ -415,7 +415,7 @@ Each milestone runs, deploys and needs approval before the next. 1.1–1.3 are c
 | 1.5 | Database foundation: migrations, schema for workspaces, settings and robots, restricted role, policies, API skeleton, quotas, rate limits, CI branches (**done** 2026-12-09, section 29) | E1, E2, E11, E12 pass; no visible app change |
 | 1.6 | Accounts: register, verify, sign in and out, password reset, approval gate, per-account device storage, account deletion (**done** 2026-12-09, section 30) | E1–E4 |
 | 1.7 | **Cloud workspace and robots** (section 23): robots and settings stored in Neon with automatic saving, version checks, save and connection indicators, switching between This device and the cloud workspace, explicit copy of device projects (section 24), backup export and import for the cloud workspace | E5–E9 |
-| 1.8 | Cover images in the cloud, stored in Postgres (section 25) | E10 |
+| 1.8 | Cover images in the cloud, in Neon Object Storage: WebP, at most 500 KB and 1600 × 1600, resized in the browser, 50 MB per workspace (section 25) | E10 |
 | 1.9 | Component library: official from Neon (no offline cache), own components in the cloud workspace | B1, B7 |
 | 1.10 | Hierarchical BOM saved per line in the cloud | B3–B5, B11 |
 | 1.11 | Weight, then cost, purchases, manual exchange rates, overview | |
@@ -543,7 +543,7 @@ Publishing designs, community component submissions with approval, attachments, 
 | O6 | Include the matched-wheel "Alex Drive" tool | No; consider later as an advanced drivetrain section | Phase 2 |
 | O7 | Underlying JVN formulas | Use 10.2; revise if the spreadsheet file is supplied | Phase 2 |
 
-**Resolved (2026-12-09), O18:** signed-in users work cloud-first with Neon authoritative; no offline editing or synchronization of cloud projects in the first release; the device workspace and backups stay. Consequences: no outbox, cursors, tombstones, conflict store or offline library cache; cover images in Postgres rather than Object Storage until attachments need it; `.grobot`, CSV and revisions move behind the calculators.
+**Resolved (2026-12-09), O18:** signed-in users work cloud-first with Neon authoritative; no offline editing or synchronization of cloud projects in the first release; the device workspace and backups stay. Consequences: no outbox, cursors, tombstones, conflict store or offline library cache; Object Storage is retained for cover images from 1.8 and future attachments (owner, 2026-12-09), with no attachment feature built before it is scheduled; `.grobot`, CSV and revisions move behind the calculators.
 
 **Resolved (2026-12-05):** Neon is the only backend provider, starting on the Free plan; Dexie stays for the device workspace; the frontend moved from GitHub Pages to Cloudflare static hosting on 2026-12-09.
 
@@ -684,11 +684,19 @@ Decided 2026-12-09 (O18): no offline editing and no synchronization of cloud pro
 
 **Reading.** Lists and records are fetched through the API on opening, when the tab regains focus (at most once a minute), after the person's own saves, and on Refresh. No timers, so the database can sleep. This is how a second device sees changes.
 
-**Saving.** A change is sent when a field is committed (the same moments as autosave today) as `PATCH` with the `version` the person was looking at. The API applies it only if that is still the stored version (`UPDATE … WHERE id AND version`), returns the new record, and otherwise answers 409 with the current record and changes nothing. Requests for one record go one at a time, in order. A state indicator by the title shows **Saving…**, **Saved** (with the time), **Save failed** (with the reason and Try again), **Disconnected** or **Sign in again**.
+**Saving.** A change is sent when a field is committed (the same moments as autosave today) as `PATCH` with the `version` the person was looking at. The API applies it only if that is still the stored version (`UPDATE … WHERE id AND version`), returns the new record, and otherwise answers 409 with the current record and changes nothing. Requests for one record go one at a time, in order. A form (Edit robot) sends only the fields the person changed, so an untouched field never overwrites a change made elsewhere. A state indicator at the top of the page shows **Saving…**, **Saved** (with the time), **Save failed** (with the reason and Try again), **Disconnected** or **Sign in again**.
 
-**Failure keeps input.** Typed values stay in the form until saved; a failed field stays marked "not saved"; leaving the page or closing the tab with unsaved input asks first. A failed save never clears, resets or reloads what the person typed, and a retry sends exactly the same input.
+**Unsaved input is never lost.** Rules, each with a test:
+- Typed text that autosaves (notes) lives in the cloud store, not in the page, so leaving the page and coming back shows it, marked "not saved", until it is saved or the person chooses Use the latest.
+- Forms and dialogs keep their own input until the save succeeds; a failed save never clears, resets or reloads it, and a retry sends the same input.
+- **Overlapping requests:** saves for one record go one at a time, in order. Input typed while a save is in flight stays pending and is sent after it with the version the first save returned; when a response arrives it never overwrites text that is still pending.
+- **Own saves are not conflicts:** versions produced by this tab's own saves are recognised, so a form opened before a notes autosave does not conflict with it.
+- **Navigation and closing:** the browser warns when input is unsaved or a save is in flight; hiding the page tries to send pending input.
+- **Session ended or disconnected:** pending input stays; it is retried after the person signs in again, or when the connection returns or they press Try again.
+- **Cloud creates carry an id chosen by the app** and the API treats a repeat of the same id as already done, so a retry after a lost response cannot create a second robot.
+- A refresh never replaces a record with an older version and never removes one created after the refresh began.
 
-**Conflict.** If the server answers 409 the person sees: "This robot was changed on another device or tab." with **Use the latest** (drops their unsaved edit and shows the stored record) or **Save mine over it** (sends their edit against the latest version, an explicit choice). There is no merging and no field-by-field screen.
+**Conflict.** If the server answers 409 the person sees: "This robot was changed on another device or tab." with **Use the latest** (drops their unsaved edit and shows the stored record) or **Save mine over it**, which sends their edit again conditioned on the latest version, **checking that version again**: if the record changed once more the person is told and chooses again. There is never an unconditional overwrite. There is no merging and no field-by-field screen.
 
 **Disconnected.** When a request fails to connect or the browser reports offline, a warning banner says: "You are disconnected. Cloud projects cannot be edited until the connection returns." All cloud edit controls are disabled and the loaded records stay readable. Unsaved input stays on screen. When the browser reports online, or the person presses Try again, the app refreshes; if that works the banner clears and Save is available again. Opening the app offline shows the cloud workspace as unavailable, and This device remains usable.
 
@@ -702,7 +710,7 @@ Decided 2026-12-09 (O18): no offline editing and no synchronization of cloud pro
 
 Nothing moves automatically, and signing in never uploads anything.
 
-1. In the cloud workspace, and on the Account page, **Copy projects from this device** lists the device robots with checkboxes (all selected) and shows counts, the cloud workspace's remaining room (100 robots), and a note that cover images are not copied until 1.8. It offers a backup download first.
+1. In the cloud workspace's robot list (and, for a backup file, on its Settings page), **Copy projects from this device** lists the device robots with checkboxes (all selected) and shows counts, the cloud workspace's remaining room (100 robots), and a note that cover images are not copied until 1.8. It offers a backup download first.
 2. The person chooses **Copy**. One request (`POST /v1/workspaces/:id/import`, at most 100 robots) inserts them in one transaction keeping their ids; ids already present are skipped and reported. Over the quota, the whole copy is refused with a message and nothing is written.
 3. The result says how many were copied and which were skipped. Running it again creates no duplicates. The device workspace is left untouched; the person may remove it later.
 4. Optional, unchecked by default: **Also replace my cloud currency, weight classes and units with the ones from this device.**
@@ -711,13 +719,13 @@ The same endpoint serves **Add from a backup file**: the file is validated as to
 
 ## 25. Object storage and images
 
-**Simplified 2026-12-09:** Object Storage is not used until attachments need it. Cloud cover images (1.8) are rows in an `images` table (bytes, content type, size, hash; immutable; at most 1.5 MB after the existing resize; 100 MB per workspace), written and read only through the Function, which checks the token, role, quota, size and real file type and serves the bytes with long-lived caching. This removes the bucket, presigned links and cleanup job. The rest of this section describes the Object Storage design to be used if attachments or published images are added; it is not built now.
+**Cover images (milestone 1.8), confirmed 2026-12-09.** Format WebP only. At most 500 KB (target 100–500 KB) and at most 1600 × 1600 pixels, aspect ratio kept. The browser resizes and compresses before uploading, lowering quality and then resolution automatically until the file fits, and shows a preview before the person saves. One cover per robot. 50 MB of images per workspace. The Function checks token, role, size, quota and the file's real type (WebP only; never SVG or HTML) before writing the object and its row. A cover that is replaced, or whose robot is permanently deleted (or whose account is deleted), is removed from storage by the Function at that moment. Access stays private: reads use presigned links. No attachment feature is built until it is scheduled. The rest of this section is the general design.
 
 - One **private** bucket, `workspace-files`. Keys: `w/<workspaceId>/img/<imageId>`. No user-supplied names in keys.
-- **Upload:** the browser resizes as now (long edge 1600 px, at most 1.5 MB) and sends the bytes to the Function. It checks the token, edit permission, quota, size and the file's real type (JPEG, PNG or WebP; never SVG or HTML), writes the object and the row. Storage credentials never leave the server.
+- **Upload:** the browser resizes and compresses to WebP (limits above) and sends the bytes to the Function. It checks the token, edit permission, quota, size and the file's real type (JPEG, PNG or WebP; never SVG or HTML), writes the object and the row. Storage credentials never leave the server.
 - **Download:** the Function checks read permission and returns a presigned URL valid for 5 minutes. The app fetches once and keeps the bytes in Dexie, as today, so repeat views and offline use cost nothing. Anyone holding a link can use it until it expires.
 - Bucket CORS is limited to the app's origin.
-- Images stay immutable. A scheduled cleanup removes objects with no robot reference after a grace period of 7 days; lifecycle rules cannot be relied on.
+- Images stay immutable. The Function deletes the object when a cover is replaced or its robot is permanently deleted; lifecycle rules cannot be relied on, so there is no scheduled sweep until one is needed.
 - Later attachments use the same path with their own types and limits. Published images (Phase 4) are copied to a separate public bucket.
 - A database restore does not guarantee that objects match; the cleanup and a missing-image placeholder cover differences.
 
@@ -764,7 +772,7 @@ Existing A, B, C and D criteria and `.gworkshop` tests remain.
 | BOM lines per robot | 2,000 |
 | Own components per workspace | 2,000 |
 | Revisions per robot | 30, at most 1 MB each |
-| Images per workspace | 100 MB, 1.5 MB each |
+| Images per workspace | 50 MB, 500 KB each, WebP |
 | Robots per copy or backup import | 100 (the workspace limit) |
 | Requests per user / per address | 120 / 300 per minute |
 | Sign-in requests per address | 30 per minute |
@@ -784,7 +792,7 @@ Development (`golden-workshop-dev`) exists; see [POC-1.4.md](POC-1.4.md). The re
 2. New project `golden-workshop`, region `aws-us-east-2`, IP Allow and Private Networking off. Compute 0.25–0.5 CU.
 3. **Better Auth → Enable Auth.** Application name `Golden Workshop`; sign-up with email; verify at sign-up with codes; **Allow Localhost off**; Organization plugin off; no social sign-in. Do **not** enable the Data API.
 4. **Auth → Configuration → Domains:** the app and API subdomains, `https://`, no trailing slash.
-5. ~~Object storage bucket~~ Deferred (section 25): no bucket is created until attachments.
+5. **Object storage → New bucket** `workspace-files`, **private** (cannot be changed later). Created with milestone 1.8, not before.
 6. **Settings → Functions → Custom domains:** the API subdomain, after the first deploy; add the CNAME at the DNS provider.
 7. Organisation **Settings → API keys:** project-scoped keys, one for CI (GitHub environment `production`, restricted to `main`, required reviewer) and one for account deletion (function secret).
 8. After registering, approve your own account and add it as administrator with the SQL provided by 1.6.
@@ -812,3 +820,12 @@ Roles, tables, policies, functions and storage credentials are created by migrat
 - **Device data.** The device's own workspace (`golden-workshop`) is used with or without an account and is never uploaded automatically. Each signed-in account gets a small database `golden-workshop~<userId>` (a cached profile) and a pointer `{id, email, name}` in local storage; no tokens or passwords are stored. Signing out, a different person signing in, or deletion removes account databases and the pointer. Sign-out and a deleted account never touch the device workspace.
 - **Interface.** Page `#/account`: tabs Sign in / Create account, code entry, forgot password, and, when signed in, status, connection, profile, sign out and delete (password and a backup link). `#/account/reset` receives the emailed link; the token arrives in the query string and is moved out of the address at once. The sidebar shows who the device is working as and one of: using this device only, checking, connected, waiting for approval, blocked, being deleted, offline, signed out. Messages never mention databases or tokens. Passwords are at least 10 characters. A build without `API_ORIGIN` (the dev server) shows no cloud features; production builds use `https://api.goldlakerobotics.com`.
 - **Not in 1.6.** Moving local projects to the account, synchronization, shared workspaces and members, the component library.
+
+## 31. Cloud workspace as built (milestone 1.7)
+
+- **Database.** Migration `0003_cloud_robots.sql` gives the API role `DELETE` on `robots` with a policy that allows it only for owners and editors with an active account, and only for a robot already in Trash. Nothing else can be deleted by the API role.
+- **API** (`functions/api/robots.ts`): `GET /v1/workspaces/:id/robots` (full records, newest first by creation, at most 1000); `POST` (client-chosen UUID; a repeat of the id returns the stored robot); `PATCH /robots/:rid {version, changes}`; `DELETE /robots/:rid?version=`; `GET`/`PATCH /v1/workspaces/:id/settings {version, changes}` (currency, weight classes); `POST /v1/workspaces/:id/import {robots ≤ 100, settings?}`; `/v1/me` now also returns and accepts unit `preferences` (`robotMassUnit`, `partMassUnit`, `lengthUnit`). Bodies are strict (unknown fields refused), validated by the same rules as `src/domain/robot.ts`, and a test fails if the two disagree. Updates are `UPDATE … WHERE version = $n`; on a mismatch the answer is `409 VERSION_CONFLICT` with the current record and nothing changes. A workspace the caller cannot see answers 404, the same as one that does not exist. Import is one transaction: over the quota nothing is written; ids already present are skipped and returned.
+- **Store** (`src/cloud/workspace.ts`): in-memory records, nothing written to the device. Per-record request chain; pending edits kept in the store and laid over the stored record (`edit`, `flush`, `retryAll`, `takeLatest`, `saveMineOverIt`); versions produced by this tab are recognised; refreshes never go back to older versions or drop robots created after they began; page hide flushes, `beforeunload` warns while anything is unsaved; online/offline events and request failures set Disconnected, a session-ending answer sets Sign in again, and signing in again retries. Debounce 1.5 s, at most 10 s from the first keystroke. Unit tests in `tests/cloudWorkspace.test.ts` cover every rule of section 23.
+- **Interface.** The sidebar switcher (My workshop / This device) appears for an approved account and is remembered per account (default: My workshop). `useWorkspace` gives the screens one interface for both workspaces. The top of a cloud page shows Saving…, Saved at, Save failed, a conflict, or Sign in again, with Try again and Refresh; the disconnected banner disables editing; the sign-in-again dialog has a fixed email and keeps unsaved input; signing out and signing in as someone else are guarded while input is unsaved. Cover images, the backup reminder, safety copies and replace-restore exist only on This device in 1.7.
+- **Copying.** Robots list, cloud workspace: **Copy projects from this device…** and **Add from a backup file…** open the preview of section 24. Settings, cloud: **Download backup of My workshop** (a `.gworkshop` file built after a fresh fetch).
+- **Environments.** Migration 0003 and the function are applied to development and production; production registration stays closed.

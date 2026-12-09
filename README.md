@@ -1,6 +1,6 @@
 # Golden Workshop
 
-Free, open-source combat robot engineering and management app from Gold Lake Robotics. Works offline in the browser without an account; an optional account (Neon backend, in development) will add sync across devices. Early development: see [PROGRESS.md](PROGRESS.md). Requirements are in [docs/SPECIFICATION.md](docs/SPECIFICATION.md).
+Free, open-source combat robot engineering and management app from Gold Lake Robotics. Works offline in the browser without an account; an optional, approved account (Neon backend) keeps your robots in the cloud for use on any device, with no offline editing of cloud projects. Early development: see [PROGRESS.md](PROGRESS.md). Requirements are in [docs/SPECIFICATION.md](docs/SPECIFICATION.md).
 
 ## Data and backups
 
@@ -37,7 +37,7 @@ Live at https://workshop.goldlakerobotics.com. `.github/workflows/ci.yml` checks
 
 ## Database and API
 
-`db/migrations` holds the Postgres schema for the cloud features, `functions/api` the Neon Function that serves it. Accounts (milestone 1.6) use them; specifications sections 29 and 30 describe them. The dev server has no accounts unless `API_ORIGIN` is set; a production build talks to `https://api.goldlakerobotics.com`.
+`db/migrations` holds the Postgres schema for the cloud features, `functions/api` the Neon Function that serves it. Accounts (milestone 1.6) and the cloud workspace (1.7) use them; specification sections 29, 30 and 31 describe them. The dev server has no accounts unless `API_ORIGIN` is set; a production build talks to `https://api.goldlakerobotics.com`.
 
 ```
 npm run db:migrate                                  # applies new migrations to the database in .env

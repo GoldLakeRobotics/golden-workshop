@@ -1,18 +1,17 @@
-import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Link, NavLink, useNavigate, useParams } from 'react-router'
 import { Dialog } from '../../components/Dialog'
 import { useAction } from '../../components/useAction'
-import { db } from '../../data/db'
-import { archiveRobot, duplicateRobot, restoreRobot, trashRobot, updateRobot } from '../../data/robots'
-import { useSettings } from '../../data/settings'
+import { ConflictError } from '../../cloud/workspace'
 import { formatMoney } from '../../domain/money'
-import { isHttpUrl, STATUS_LABELS, type Robot } from '../../domain/robot'
+import { isHttpUrl, STATUS_LABELS, type Robot, type RobotInput } from '../../domain/robot'
 import type { Settings } from '../../domain/settings'
 import { formatQuantity } from '../../domain/units'
 import { className } from './classes'
 import { CoverDialog, CoverImage } from './cover'
-import { Notes } from './Notes'
+import { Unavailable } from '../workspace/Unavailable'
+import { useWorkspace, type RobotRow } from '../workspace/useWorkspace'
+import { CloudNotes, Notes } from './Notes'
 import { RobotForm } from './RobotForm'
 
 /** Read-only headlines. Totals join it when the BOM exists (SPECIFICATION.md section 11). */
@@ -51,17 +50,26 @@ function Overview({ robot, settings }: { robot: Robot; settings: Settings }) {
   )
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+function changedFields(before: Robot, input: RobotInput): Partial<RobotInput> {
+  return Object.fromEntries(Object.entries(input).filter(([key, value]) => !same(value, before[key as keyof Robot])))
+}
+
 export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
   const { id = '' } = useParams()
+  const ws = useWorkspace()
+  const { settings, canEdit } = ws
   // null = no such robot; undefined = still loading.
-  const robot = useLiveQuery(async () => (await db.robots.get(id)) ?? null, [id])
-  const settings = useSettings()
-  const [editing, setEditing] = useState(false)
+  const robot: RobotRow | null | undefined = ws.robots ? (ws.robots.find((r) => r.id === id) ?? null) : undefined
+  // The version the person was looking at when they opened the form, and what they typed if it has since changed.
+  const [editing, setEditing] = useState<{ base?: number; initial: RobotRow } | null>(null)
+  const [conflict, setConflict] = useState<{ input: RobotInput; latest: RobotRow; again: boolean } | null>(null)
   const [covering, setCovering] = useState(false)
   const navigate = useNavigate()
   const { run, alert } = useAction()
 
-  if (robot === undefined || !settings || (robot && robot.id !== id)) return <p className="text-muted">Loading…</p>
+  if (ws.unavailable) return <Unavailable message={ws.unavailable} />
+  if (robot === undefined || !settings) return <p className="text-muted">Loading…</p>
   if (!robot)
     return (
       <>
@@ -81,19 +89,21 @@ export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
         <h1 className="page-title mb-0 min-w-0 break-words">{robot.name}</h1>
         {!robot.deletedAt && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="button" onClick={() => setEditing(true)}>
+            <button type="button" className="button" disabled={!canEdit} onClick={() => setEditing({ base: robot.version, initial: robot })}>
               Edit
             </button>
-            <button type="button" className="button" onClick={() => setCovering(true)}>
-              Image
-            </button>
-            <button type="button" className="button" onClick={() => run(async () => navigate(`/robots/${await duplicateRobot(robot.id)}`))}>
+            {ws.mode === 'device' && (
+              <button type="button" className="button" onClick={() => setCovering(true)}>
+                Image
+              </button>
+            )}
+            <button type="button" className="button" disabled={!canEdit} onClick={() => run(async () => navigate(`/robots/${await ws.duplicate(robot.id)}`))}>
               Duplicate
             </button>
-            <button type="button" className="button" onClick={() => run(() => archiveRobot(robot.id, !robot.archivedAt))}>
+            <button type="button" className="button" disabled={!canEdit} onClick={() => run(() => ws.archive(robot.id, !robot.archivedAt))}>
               {robot.archivedAt ? 'Unarchive' : 'Archive'}
             </button>
-            <button type="button" className="button" onClick={() => run(() => trashRobot(robot.id))}>
+            <button type="button" className="button" disabled={!canEdit} onClick={() => run(() => ws.trash(robot.id))}>
               Move to Trash
             </button>
           </div>
@@ -104,7 +114,7 @@ export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
       {robot.deletedAt ? (
         <div className="notice">
           <p>This robot is in Trash.</p>
-          <button type="button" className="button button-primary" onClick={() => run(() => restoreRobot(robot.id))}>
+          <button type="button" className="button button-primary" disabled={!canEdit} onClick={() => run(() => ws.restore(robot.id))}>
             Restore
           </button>
         </div>
@@ -119,23 +129,64 @@ export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
               Notes
             </NavLink>
           </nav>
-          {tab === 'notes' ? <Notes key={robot.id} robotId={robot.id} saved={robot.notes} /> : <Overview robot={robot} settings={settings} />}
+          {tab === 'notes' ? (
+            ws.mode === 'cloud' ? <CloudNotes key={robot.id} robot={robot} /> : <Notes key={robot.id} robotId={robot.id} saved={robot.notes} />
+          ) : <Overview robot={robot} settings={settings} />}
         </>
       )}
 
-      {covering && <CoverDialog robot={robot} onClose={() => setCovering(false)} />}
+      {covering && ws.mode === 'device' && <CoverDialog robot={robot} onClose={() => setCovering(false)} />}
 
       {editing && (
-        <Dialog title="Edit robot" onClose={() => setEditing(false)}>
+        <Dialog title="Edit robot" onClose={() => (setEditing(null), setConflict(null))}>
+          {conflict && (
+            <div role="alert" className="notice">
+              <p>
+                {conflict.again
+                  ? 'This robot changed again before your edit could be saved. Nothing was overwritten. Choose again.'
+                  : 'This robot was changed on another device or tab.'}{' '}
+                Your input below is kept.
+              </p>
+              <span className="flex gap-2">
+                <button type="button" className="button" onClick={() => (setEditing(null), setConflict(null))}>
+                  Use the latest
+                </button>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  onClick={async () => {
+                    // The latest version is sent, so the server checks it again.
+                    try {
+                      await ws.update(robot.id, conflict.input, conflict.latest.version)
+                      setEditing(null)
+                      setConflict(null)
+                    } catch (error) {
+                      if (error instanceof ConflictError) setConflict({ input: conflict.input, latest: error.latest, again: true })
+                      else await run(() => Promise.reject(error))
+                    }
+                  }}
+                >
+                  Save mine over it
+                </button>
+              </span>
+            </div>
+          )}
           <RobotForm
-            initial={robot}
+            initial={editing.initial}
             settings={settings}
             submitLabel="Save"
             expanded
-            onCancel={() => setEditing(false)}
+            onCancel={() => (setEditing(null), setConflict(null))}
             onSubmit={async (input) => {
-              await updateRobot(robot.id, input)
-              setEditing(false)
+              // In the cloud only what the person changed is sent, so a field changed elsewhere is not overwritten by an untouched one.
+              const changes = ws.mode === 'cloud' ? changedFields(editing.initial, input) : input
+              try {
+                if (Object.keys(changes).length) await ws.update(robot.id, changes, editing.base)
+              } catch (error) {
+                if (error instanceof ConflictError) setConflict({ input: changes as RobotInput, latest: error.latest, again: false })
+                throw error
+              }
+              setEditing(null)
             }}
           />
         </Dialog>

@@ -105,7 +105,12 @@ export async function signUp(email: string, password: string, name: string): Pro
   return getAccountState().kind === 'signed-in'
 }
 
+/** Lets the cloud workspace refuse a sign-in as someone else while input is unsaved. It throws to refuse. */
+let signInGuard: ((email: string) => void) | null = null
+export const setSignInGuard = (guard: (email: string) => void) => void (signInGuard = guard)
+
 export async function signIn(email: string, password: string): Promise<void> {
+  signInGuard?.(email.trim())
   await request('/managed/sign-in/email', { method: 'POST', body: { email, password } })
   await refreshAccount()
 }

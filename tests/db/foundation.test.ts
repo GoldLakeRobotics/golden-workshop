@@ -40,7 +40,7 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
 
   it('applies each migration once', async () => {
     expect(await migrate(db.owner)).toEqual([])
-    expect((await db.owner.query('SELECT name FROM app.migrations')).rows.map((r) => r.name)).toEqual(['0001_foundation.sql', '0002_accounts.sql'])
+    expect((await db.owner.query('SELECT name FROM app.migrations')).rows.map((r) => r.name)).toEqual(['0001_foundation.sql', '0002_accounts.sql', '0003_cloud_robots.sql'])
   })
 
   describe('E1: users cannot reach each other\'s rows', () => {
@@ -66,7 +66,7 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
       expect((await db.attempt(bob, VALID, [A, 'Intruder'])).code).toBe('42501')
       const update = await db.attempt(bob, 'UPDATE app.robots SET name = $2 WHERE id = $1', [robotA, 'Hijacked'])
       expect(update.rowCount).toBe(0)
-      expect((await db.attempt(bob, 'DELETE FROM app.robots WHERE id = $1', [robotA])).code).toBe('42501')
+      expect((await db.attempt(bob, 'DELETE FROM app.robots WHERE id = $1', [robotA])).rowCount).toBe(0)
       expect((await db.attempt(bob, 'UPDATE app.workspaces SET name = $2 WHERE id = $1', [A, 'Hijacked'])).rowCount).toBe(0)
       expect((await db.attempt(bob, 'UPDATE app.workspace_settings SET currency = $2 WHERE workspace_id = $1', [A, 'GBP'])).rowCount).toBe(0)
       expect((await db.attempt(bob, 'UPDATE app.profiles SET display_name = $2 WHERE user_id = $1', [alice, 'Hijacked'])).rowCount).toBe(0)
@@ -128,11 +128,11 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
       expect(top).toBe(highest)
     })
 
-    it('has no write route for members, no delete of robots and no direct workspace creation', async () => {
+    it('has no write route for members, no delete of robots outside Trash and no direct workspace creation', async () => {
       expect((await db.attempt(alice, 'INSERT INTO app.workspace_members VALUES ($1, $2, $3)', [A, bob, 'editor'])).code).toBe('42501')
       expect((await db.attempt(alice, 'UPDATE app.workspace_members SET role = \'viewer\' WHERE user_id = $1', [vic])).code).toBe('42501')
       expect((await db.attempt(alice, 'DELETE FROM app.workspace_members WHERE user_id = $1', [vic])).code).toBe('42501')
-      expect((await db.attempt(alice, 'DELETE FROM app.robots')).code).toBe('42501')
+      expect((await db.attempt(alice, 'DELETE FROM app.robots')).rowCount).toBe(0) // only a robot already in Trash can go
       expect((await db.attempt(alice, 'DELETE FROM app.workspaces')).code).toBe('42501')
       expect((await db.attempt(alice, 'DELETE FROM app.profiles')).code).toBe('42501')
     })
@@ -277,7 +277,7 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
         `SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee = 'app_api' AND table_schema = 'app' ORDER BY 1, 2`,
       )).rows.map((r) => `${r.table_name}:${r.privilege_type}`)
       expect(grants).toEqual([
-        'profiles:SELECT', 'robots:SELECT', 'workspace_members:SELECT', 'workspace_settings:SELECT', 'workspaces:SELECT',
+        'profiles:SELECT', 'robots:DELETE', 'robots:SELECT', 'workspace_members:SELECT', 'workspace_settings:SELECT', 'workspaces:SELECT',
       ])
       const anyone = (await db.owner.query(`SELECT count(*)::int AS n FROM information_schema.role_table_grants WHERE grantee = 'PUBLIC' AND table_schema = 'app'`)).rows[0].n
       expect(anyone).toBe(0)

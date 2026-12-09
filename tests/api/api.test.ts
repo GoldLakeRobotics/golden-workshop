@@ -84,7 +84,7 @@ describe.skipIf(!hasDatabase)('API', () => {
 
   describe('who you are', () => {
     it('tells a signed-in person their status, or that they have no profile yet', async () => {
-      expect(await json(await call('/v1/me', { user: 'u-alice' }))).toEqual({ userId: 'u-alice', status: 'active', displayName: null })
+      expect(await json(await call('/v1/me', { user: 'u-alice' }))).toEqual({ userId: 'u-alice', status: 'active', displayName: null, preferences: {} })
       expect(await json(await call('/v1/me', { user: 'u-pat' }))).toMatchObject({ status: 'pending' })
       expect(await json(await call('/v1/me', { user: 'u-new' }))).toMatchObject({ status: null })
     })
