@@ -7,11 +7,11 @@
 - **1.3 Backup** (2026-12-05): database schema 2, `.gworkshop` export and restore, safety copies, backup reminder, storage status, cover images.
 - **1.4 Neon proof of concept** (2026-12-05): spec 3.1; throwaway code in `poc/`; development project only. App unchanged.
 - **1.5 Database foundation** (2026-12-09): migrations, schema, restricted role, RLS, quotas, rate limits, API skeleton on the development branch; GitHub Pages retired. Spec 3.4 section 29.
-- **1.6 Accounts** (2026-12-09): sign-in forwarder, registration gate, approval, account page and status, per-account device data, deletion with the queue and its scheduled job; production verified (2026-12-09): `api.goldlakerobotics.com` live, owner account registered and approved, password reset, session persistence, and a real account deletion through the queue; registration closed. Spec 3.5 section 30.
+- **1.6 Accounts** (2026-12-09, approved): sign-in forwarder, registration gate, approval, account page and status, per-account device data, deletion with the queue and its scheduled job; production verified (2026-12-09): `api.goldlakerobotics.com` live, owner account registered and approved, password reset, session persistence, and a real account deletion through the queue; registration closed. Spec 3.5 section 30.
 - **1.4b Hosting and sign-in gate** (2026-12-09): `workshop.goldlakerobotics.com` on Cloudflare (static, deployed by Actions); sign-in, emails, isolation, headers, offline and data move verified on the real domain. Real iPhone/Safari deferred. Record: [docs/HOSTING-SETUP.md](docs/HOSTING-SETUP.md).
 
 ## Next
-- **1.7** (needs approval): synchronization and moving local projects (only with explicit permission).
+- **1.7** (revised plan awaiting approval; spec 3.6, O18): cloud workspace and robots, cloud-first, no sync. Then 1.8 cover images in Postgres, 1.9 library, 1.10 BOM, 1.11 weight and cost, then calculators (Phase 2). `.grobot`, CSV, revisions and hardening (1.12, 1.13) are scheduled by the owner before public launch.
 - **Owner:** delete the Cloudflare Worker `golden-workshop-test` and the `test-api` DNS record (open since 1.5). Production registration is closed; to let a beta tester in, follow docs/HOSTING-SETUP.md.
 - Before public launch: real iPhone/Safari test; email sender (O13); renew the Cloudflare token before 2027-12-06.
 

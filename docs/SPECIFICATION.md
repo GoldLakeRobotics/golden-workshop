@@ -1,8 +1,8 @@
 # Golden Workshop: Specification
 
-Version 3.5, 2026-12-09. Milestone 1.5 (database foundation) done; milestone 1.6 (accounts) built, section 30 records it as built. The GitHub Pages site is retired; `https://workshop.goldlakerobotics.com` is the permanent address.
+Version 3.6, 2026-12-09. Milestones 1.5 (database foundation) and 1.6 (accounts, section 30) done. **Simplified by the owner on 2026-12-09: signed-in users work cloud-first, with Neon as the only copy of their projects; no offline editing or synchronization of cloud projects (decision O18, sections 2, 23, 24 and the roadmap).** The GitHub Pages site is retired; `https://workshop.goldlakerobotics.com` is the permanent address.
 
-Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions · 20 Cloud platform · 21 Cloud data model · 22 Accounts and authorization · 23 Offline cache and sync · 24 Moving local data · 25 Object storage · 26 Security and testing · 27 Cost and usage limits · 28 Neon setup · 29 Database foundation as built · 30 Accounts as built
+Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions · 20 Cloud platform · 21 Cloud data model · 22 Accounts and authorization · 23 Cloud workspaces: saving and connection · 24 Copying device projects to the cloud · 25 Object storage · 26 Security and testing · 27 Cost and usage limits · 28 Neon setup · 29 Database foundation as built · 30 Accounts as built
 
 ---
 
@@ -12,13 +12,15 @@ Golden Workshop is a free, open-source combat robot engineering and management a
 
 It **replaces Golden Calculator**, reusing calculation logic and tests where they hold up, not its interface or architecture.
 
-**Always true:** free and open source; the frontend is static files on Cloudflare; the app is fully usable without an account, with data on the device; an account adds sync, other devices and sharing; projects are private by default; offline editing keeps working; `.gworkshop` export is always available; no telemetry; no secret ever reaches the browser. The only backend provider is Neon (section 20).
+**Always true:** free and open source; the frontend is static files on Cloudflare; the app is fully usable without an account, with data on the device; an account adds a cloud workspace you can open on any device and, later, sharing; projects are private by default; the device workspace keeps working offline, while cloud workspaces need a connection; `.gworkshop` export is always available; no telemetry; no secret ever reaches the browser. The only backend provider is Neon (section 20).
 
 
 **Priority order:** 1. data safety, 2. BOM, weight and cost, 3. calculators, 4. inventory and purchasing, 5. everything else.
 
-**Not planned:** live co-editing (shared workspaces sync; they do not stream cursors or keystrokes), CAD integration (links only), live prices, stock or exchange rates, CAD file attachments, localisation, payments.
+**Not planned:** live co-editing (shared workspaces are saved to Neon, not streamed; no cursors or keystrokes), CAD integration (links only), live prices, stock or exchange rates, CAD file attachments, localisation, payments.
 
+
+**Deferred by the owner (2026-12-09), not planned for the first release:** offline editing of cloud projects, background or two-way synchronization, persistent offline queues, conflict-resolution screens, offline caching of the component library, real-time collaborative editing. The device workspace keeps its existing offline behaviour; no further offline work is done.
 
 **Later, with no placeholder UI or tables now:** detailed revision comparison, competitions, maintenance logs, fight records, repair history, event packing lists, spare planning, build checklists, design notebooks. Versioned migrations are the extension mechanism.
 
@@ -28,23 +30,22 @@ It **replaces Golden Calculator**, reusing calculation logic and tests where the
 |---|---|
 | UI | React, TypeScript, Vite, Tailwind, Lucide. Native elements first; shadcn/ui only where they fall short |
 | Routing | React Router with hash routing (`/#/robots/:id`) so refresh and deep links work on static hosting |
-| Device data | IndexedDB through Dexie. **The UI reads and writes only here**; sync moves changes to and from Neon in the background |
-| Cloud data | Neon Lakebase Postgres, authoritative for synced workspaces and the official library |
+| Device data | IndexedDB through Dexie for the **device workspace** (no account). Works offline; never uploaded unless the user copies it |
+| Cloud data | Neon Lakebase Postgres. **The only copy** of a signed-in user's cloud workspace, and the official library. Held in memory by the app while open, never stored on the device |
 | Accounts | Neon Managed Better Auth |
 | Database access | **Only through our Neon Functions.** The browser never reaches the database or the Data API; row-level security applies behind the function (20.3) |
 | Server code | One Neon Function `api`: sign-in forwarding, data, images, administration, account deletion |
-| Files | Neon Object Storage, one private bucket |
+| Files | Cover images in Postgres through the Function; Neon Object Storage only when attachments arrive (section 25) |
 | Validation | Zod at every boundary: import, server responses, library data, migration output. Database constraints repeat the essential rules |
 | Tables, CSV, charts | TanStack Table, Papa Parse; Recharts when first needed, loaded lazily |
-| Offline | Vite PWA, prompt-to-update, never a silent reload |
+| App shell | Vite PWA: the app loads offline and the device workspace works; prompt-to-update, never a silent reload. Cloud workspaces need a connection |
 | Tests | Vitest, Playwright, database policy tests |
-| State | Dexie live queries and component state; no global state library |
+| State | Dexie live queries (device workspace), a small cloud store of fetched records with save status (cloud workspace), component state; no global state library |
 
 ```
 Browser (static app from Cloudflare)
-  UI ── repositories ── Dexie (one database per workspace)
-                           │
-                        sync engine ── HTTPS + session cookie
+  UI ── workspace store ─┬─ This device: Dexie (no account, offline)
+                         └─ Cloud: HTTPS + session cookie
                            │
    ┌───────────────────────┼─────────────────────────┐  Neon project, one region
    │  Function ── Auth (sessions)                    │
@@ -55,8 +56,9 @@ Browser (static app from Cloudflare)
 
 **Layers**
 - `domain/`: pure functions (units, roll-ups, cost, calculators). Imports neither React, Dexie nor Neon.
-- `data/`: Dexie schema, migrations, repositories, import/export.
-- `cloud/`: Neon client, authentication, sync, uploads. The only code that talks to Neon.
+- `data/`: Dexie schema, migrations, device repositories, import/export.
+- `cloud/`: API client, authentication, the cloud workspace store (fetch, save, status), uploads. The only code that talks to Neon.
+- **One workspace store interface** (list, get, create, change with version, delete, settings) with two implementations, device and cloud, so screens do not care where a workspace lives. There is no other abstraction layer.
 - `features/`, `pages/`: screens.
 - `db/` (repository root): SQL migrations, policies, library seed files.
 - `functions/` (repository root): the Neon Function.
@@ -90,7 +92,7 @@ Browser (static app from Cloudflare)
 | `/parts`, `/parts/:id` | Parts | One library, official and own, search, filters, detail, "used in" | 1 |
 | `/calculators/...` | Calculators | Drivetrain, Mechanism, Battery, Material weight, Manufacturing cost | 2 |
 | `/inventory` | Inventory | Stock and shopping lists | 3 |
-| `/account` | Account | Register, sign in and out, workspaces, sync status, delete account | 1 |
+| `/account` | Account | Register, sign in and out, connection status, copy device projects to the cloud, delete account | 1 |
 | `/settings` | Settings | Units, currency, theme, presets, storage, backup/restore, privacy, licences, version | 1 |
 
 There is no separate Dashboard: the Robots page does that job. Unfinished pages do not appear in navigation.
@@ -205,7 +207,7 @@ Reserves cover items **not** listed in the BOM; the UI says so to prevent double
 
 ## 9. Component library
 
-One library used by BOMs and calculators, with two sources shown together: **official** (held in Neon, publicly readable, writable only by administrators, cached for offline use) and **mine** (private to the workspace, editable, exportable). "Copy and modify" turns an official entry into one of mine.
+One library used by BOMs and calculators, with two sources shown together: **official** (held in Neon, publicly readable, writable only by administrators, fetched when needed) and **mine** (private to the workspace, editable, exportable). "Copy and modify" turns an official entry into one of mine.
 
 **Shared fields:** id, schemaVersion, category, manufacturer, name, partNumber, massKg?, price? {amount, currency, unitsPerPack, asOf}, productUrl?, source {url or description, retrievedOn}, revision {number, date, note}, status (active, discontinued), specs, attributes[].
 
@@ -234,7 +236,7 @@ Any component may have custom attributes, so nothing is forced into a category. 
 
 **Maintenance:** until an administration screen exists, entries are reviewed seed files in the repository (`db/seed/library/`) that CI validates and applies to Neon. Community submissions and approval are later work and get no tables now.
 
-**Offline:** the app downloads the library when its version number changes, checking at most once a day or on request. Before the first successful download the Parts page says the official library is not available yet; own components work.
+**Loading:** the official library is fetched from the API when the Parts page or a picker opens, with its version number so the browser can reuse an unchanged copy for the session. There is no offline library cache. If it cannot be fetched the page says so; own components in the cloud workspace are unaffected.
 
 **Seed library:** small and checked. A few motors, ESCs, batteries, wheels, bearings, common fasteners, receivers and common materials (aluminium alloys, steels, titanium, UHMW, polycarbonate, PLA, PETG, TPU, nylon) that the maintainer can verify. Quality over count.
 
@@ -386,10 +388,10 @@ Envelope: `{ format, formatVersion, appVersion, exportedAt, data }`, UTF-8 JSON,
 
 ## 14. Durability, offline and privacy
 
-- Autosave on field commit to the device; visible error if a write fails, including quota. Sync is separate and its state is always visible for cloud workspaces (synced, waiting, offline, signed out, conflict, error).
+- Autosave on field commit. Device workspace: to the device, with a visible error if a write fails, including quota. Cloud workspace: to Neon (section 23), with the state always visible (saving, saved, save failed, disconnected, session ended) and unsaved input never discarded by a failure.
 - **Bounded copies:** safety snapshots hold the live tables and revisions, never other snapshots; images are referenced, not copied, and kept while referenced. Only the last 5 snapshots are kept. Backups exclude the snapshots table. Revisions never contain revisions. If a safety snapshot cannot be written, stop and ask the user to download a backup first; only after that download may they restore without one.
 - Request persistent storage and show the result.
-- Show backup age and a gentle reminder. Browsers can evict site data (notably Safari for rarely used, uninstalled sites), and clearing browsing data removes everything on the device. Cloud sync reduces this risk but is not a backup of mistakes: keep exporting.
+- Show backup age and a gentle reminder. Browsers can evict site data (notably Safari for rarely used, uninstalled sites), and clearing browsing data removes everything on the device. A cloud workspace removes that risk but is not a backup of mistakes, and autosave stores them: use Trash, and keep exporting.
 - Versioned Dexie migrations, tested from a fixture of every released version. Released versions are never edited. The same applies to SQL migrations.
 - Handle a second open tab during upgrade, and an older cached app meeting a newer database or server (ask to update; never reset, and never push with an outdated schema).
 - Service worker precaches app assets only. It never caches API, auth or storage responses. No CDN.
@@ -411,16 +413,21 @@ Each milestone runs, deploys and needs approval before the next. 1.1–1.3 are c
 | 1.4 | Neon proof of concept (**done**; [results](POC-1.4.md)) | Go, with a shared domain required |
 | 1.4b | **Hosting and sign-in gate** ([record](HOSTING-SETUP.md)): done 2026-12-09 on `test-app`/`test-api` and `workshop`. Not covered: real iPhone and Safari (deferred by the owner), the production Neon project and `api.` | Passed |
 | 1.5 | Database foundation: migrations, schema for workspaces, settings and robots, restricted role, policies, API skeleton, quotas, rate limits, CI branches (**done** 2026-12-09, section 29) | E1, E2, E11, E12 pass; no visible app change |
-| 1.6 | Accounts: register, verify, sign in and out, password reset, approval gate, per-account device storage, account deletion | E1–E4 |
-| 1.7 | Sync of robots and settings; copy device data to an account; conflicts | E5–E9 |
-| 1.8 | Cover images in Object Storage | E10 |
-| 1.9 | Component library: official from Neon with offline cache, own components, `.gparts` | B1, B7 |
-| 1.10 | Hierarchical BOM, synced | B3–B5, B11 |
+| 1.6 | Accounts: register, verify, sign in and out, password reset, approval gate, per-account device storage, account deletion (**done** 2026-12-09, section 30) | E1–E4 |
+| 1.7 | **Cloud workspace and robots** (section 23): robots and settings stored in Neon with automatic saving, version checks, save and connection indicators, switching between This device and the cloud workspace, explicit copy of device projects (section 24), backup export and import for the cloud workspace | E5–E9 |
+| 1.8 | Cover images in the cloud, stored in Postgres (section 25) | E10 |
+| 1.9 | Component library: official from Neon (no offline cache), own components in the cloud workspace | B1, B7 |
+| 1.10 | Hierarchical BOM saved per line in the cloud | B3–B5, B11 |
 | 1.11 | Weight, then cost, purchases, manual exchange rates, overview | |
-| 1.12 | `.grobot`, CSV, basic revisions | |
+
+Phase 2 (engineering tools) follows 1.11 directly. The remaining Phase 1 work is needed before a public launch, not before the calculators, and the owner chooses when to schedule it:
+
+| # | Milestone | Done when |
+|---|---|---|
+| 1.12 | `.grobot`, CSV, basic revisions (version history and restore, the main protection against autosaved mistakes) | |
 | 1.13 | Hardening, mobile, privacy and terms pages, production email, release | All A, B, E |
 
-New tables and their policies, sync support and policy tests ship with the milestone that introduces the feature. Nothing is created ahead of need.
+New tables, their policies and policy tests ship with the milestone that introduces the feature. Nothing is created ahead of need. `.gparts` (library sharing files) is deferred with `.grobot`.
 
 ### Phase 2: engineering tools
 Calculation framework and linking → drivetrain → battery and electrical → rotary mechanism → material weight → manufacturing cost and presets.
@@ -438,7 +445,7 @@ Publishing designs, community component submissions with approval, attachments, 
 - A1. Production build passes in CI and deploys from `main`; a failing test blocks deployment.
 - A2. Built app served under `/<repo>/` has no 404s or console errors.
 - A3. Opening or refreshing any route directly shows that page.
-- A4. After one online load, offline use of every page and editing work. Without an account the app makes no requests to other hosts, except fetching the public component library.
+- A4. After one online load, every page of the app opens offline and the device workspace can be edited; a cloud workspace shows a disconnected warning and cannot be edited. Without an account the app makes no requests to other hosts, except fetching the public component library.
 - A5. Data survives closing and relaunching the browser (Playwright persistent context).
 - A6. Updating from the previous build shows a notice, reloads only on user action, and keeps all records.
 - A7. Fixtures from each earlier schema version migrate without loss; a forced failure leaves old data intact.
@@ -506,10 +513,10 @@ Publishing designs, community component submissions with approval, attachments, 
 | Was: no requests to other hosts | Holds without an account, except the public library |
 | Was: library bundled, changed by pull request | Held in Neon; reviewed seed files until an admin screen exists; unavailable before the first download |
 | Was: the app sends no user data | Cloud workspaces send content to Neon; privacy and terms pages required |
-| Was: restore replaces everything | Device workspace only; cloud restores create a new workspace |
-| Was: one local database | One per account and workspace; the original stays |
+| Was: restore replaces everything | Device workspace only; a backup file added to the cloud workspace adds robots and never replaces |
+| Was: one local database | Unchanged: one device workspace. Per-account device databases hold only a cached profile |
 | Shared github.io origin | Own subdomain (O9) |
-| Local-first vs authoritative cloud | Device is what the UI reads; Neon decides the synced state; conflicts are shown |
+| Local-first vs authoritative cloud | Cloud-first for signed-in users (O18): Neon is the only copy, saved on every change; the device workspace stays local; no sync |
 | Free, no running costs vs hosted service | Free plan with quotas; service can pause when allowances run out |
 
 ## 18. Licensing
@@ -536,7 +543,9 @@ Publishing designs, community component submissions with approval, attachments, 
 | O6 | Include the matched-wheel "Alex Drive" tool | No; consider later as an advanced drivetrain section | Phase 2 |
 | O7 | Underlying JVN formulas | Use 10.2; revise if the spreadsheet file is supplied | Phase 2 |
 
-**Resolved (2026-12-05):** Neon is the only backend provider, starting on the Free plan; Dexie stays for offline use; the frontend moved from GitHub Pages to Cloudflare static hosting on 2026-12-09.
+**Resolved (2026-12-09), O18:** signed-in users work cloud-first with Neon authoritative; no offline editing or synchronization of cloud projects in the first release; the device workspace and backups stay. Consequences: no outbox, cursors, tombstones, conflict store or offline library cache; cover images in Postgres rather than Object Storage until attachments need it; `.grobot`, CSV and revisions move behind the calculators.
+
+**Resolved (2026-12-05):** Neon is the only backend provider, starting on the Free plan; Dexie stays for the device workspace; the frontend moved from GitHub Pages to Cloudflare static hosting on 2026-12-09.
 
 **Decided 2026-12-05**, and still open:
 
@@ -612,7 +621,7 @@ workspace_members * ─1 workspaces 1─1 workspace_settings
 Global: official_components, materials, library_meta, app_admins
 ```
 
-**Common columns on synced tables:** `workspace_id uuid`, `id` (primary key is both), `version int` (raised on every change), `seq bigint` (position in the workspace's change stream), `created_at`, `updated_at`, `updated_by text`, `purged_at` (tombstone: content cleared, row kept so other devices learn of the deletion).
+**Common columns on cloud tables:** `workspace_id uuid`, `id` (primary key is both), `version int` (raised by a trigger on every change and **checked by every update**: the API sends the version it saw, and a mismatch changes nothing), `created_at`, `updated_at`, `updated_by text`. `seq` and `purged_at` exist from 1.5 but are unused: there is no pull synchronization, so deletion is a real `DELETE` (Trash is the `deleted_at` flag) and the API role gets `DELETE` on a table in the milestone that needs it, limited by policy to owners and editors.
 
 | Table | Main columns | Rules | Milestone |
 |---|---|---|---|
@@ -638,7 +647,7 @@ Foreign keys include `workspace_id`, so no row can point into another workspace.
 
 **Accounts.** Email and password with an emailed verification code; password reset by an emailed link (the managed service sends a link, not a code). Social sign-in is deferred (production needs our own OAuth application). The app builds its own small forms rather than adding a UI kit. New profiles are `pending` until approved (O12). Only localhost-free trusted domains are allowed in production.
 
-**Sessions.** An HttpOnly, Secure cookie on the API domain; nothing is stored in Dexie, backups or logs. State-changing requests must come from the app's origin. If the session ends, editing continues offline, changes wait, and the app asks the same user to sign in. Sign out removes that account's device databases; if changes are waiting it offers to sync or download a backup first.
+**Sessions.** An HttpOnly, Secure cookie on the API domain; nothing is stored in Dexie, backups or logs. State-changing requests must come from the app's origin. If the session ends, saving stops, unsaved input stays on screen, and a sign-in dialog opens over the page so nothing is lost; after signing in the save is retried. Signing in as a different person is refused until the unsaved input is discarded. Sign out removes that account's device databases and, if input is unsaved, warns first.
 
 **Roles**
 
@@ -665,37 +674,44 @@ Our own membership tables are used instead of the beta Organization plugin: poli
 
 Workspace deletion and removal of a single record's content work the same way for owners.
 
-## 23. Offline cache and synchronization
+## 23. Cloud workspaces: saving and connection
 
-**Workspaces on a device**
-- **This device:** the existing `golden-workshop` database. No account, never uploaded unless the user asks. Everything works as in 1.3.
-- **Cloud:** one Dexie database per account and workspace (`golden-workshop~<userId>~<workspaceId>`), the same tables plus `outbox`, `syncState` and `conflicts`. Switching accounts opens different databases. This separates users of the app; it is not protection against someone with access to the browser.
+Decided 2026-12-09 (O18): no offline editing and no synchronization of cloud projects.
 
-**Push.** Each local write adds, in the same transaction, an outbox entry per record (repeated edits merge). The sync engine sends batches to `POST /v1/workspaces/:id/changes`, which applies them in one transaction under the caller's policies. Each change carries the `version` it was based on. It applies if the server version matches; if the server already holds identical content it counts as applied (safe retries); otherwise it is reported as a conflict. A batch that must stay consistent (a BOM subtree) succeeds or fails as one.
+**Two kinds of workspace**
+- **This device:** the existing `golden-workshop` database. No account needed, works offline, never uploaded unless the user copies it (section 24). Everything works as in 1.3.
+- **Cloud (My workshop):** stored only in Neon. The app keeps fetched records in memory while open and writes nothing of them to IndexedDB, local storage, caches or the service worker. A signed-in, approved account sees a workspace switcher in the sidebar (This device, My workshop); the choice is remembered per account and a newly approved account starts in the cloud workspace. Without an account the switcher does not exist.
 
-**Pull.** Request rows with `seq` greater than the stored cursor, in pages. `seq` comes from `workspaces.change_seq`, incremented under a row lock, so a later commit can never receive a lower number. Apply rows and the new cursor in one transaction; never overwrite a record with a waiting local change.
+**Reading.** Lists and records are fetched through the API on opening, when the tab regains focus (at most once a minute), after the person's own saves, and on Refresh. No timers, so the database can sleep. This is how a second device sees changes.
 
-**Conflicts** are per record and never resolved silently. The local copy is kept in `conflicts`; the user sees both and chooses Keep mine or Keep theirs. A record deleted on one side and edited on the other is also a conflict. Invalid or refused changes (permissions, quota) stay on the device with the reason and can be exported.
+**Saving.** A change is sent when a field is committed (the same moments as autosave today) as `PATCH` with the `version` the person was looking at. The API applies it only if that is still the stored version (`UPDATE … WHERE id AND version`), returns the new record, and otherwise answers 409 with the current record and changes nothing. Requests for one record go one at a time, in order. A state indicator by the title shows **Saving…**, **Saved** (with the time), **Save failed** (with the reason and Try again), **Disconnected** or **Sign in again**.
 
-**When.** On opening, after local changes (debounced), on regaining connection or focus, and on request. No timed polling, so the database can sleep. One tab syncs at a time (Web Locks). Errors back off.
+**Failure keeps input.** Typed values stay in the form until saved; a failed field stays marked "not saved"; leaving the page or closing the tab with unsaved input asks first. A failed save never clears, resets or reloads what the person typed, and a retry sends exactly the same input.
 
-**Access removed.** If the server says the user is no longer a member, offer to export any waiting changes, then delete that device database.
+**Conflict.** If the server answers 409 the person sees: "This robot was changed on another device or tab." with **Use the latest** (drops their unsaved edit and shows the stored record) or **Save mine over it** (sends their edit against the latest version, an explicit choice). There is no merging and no field-by-field screen.
 
-**Backups** export the open workspace from the device after a sync, or warn that they may be incomplete. Sync bookkeeping is never included, so the `.gworkshop` format stays the same.
+**Disconnected.** When a request fails to connect or the browser reports offline, a warning banner says: "You are disconnected. Cloud projects cannot be edited until the connection returns." All cloud edit controls are disabled and the loaded records stay readable. Unsaved input stays on screen. When the browser reports online, or the person presses Try again, the app refreshes; if that works the banner clears and Save is available again. Opening the app offline shows the cloud workspace as unavailable, and This device remains usable.
 
-## 24. Moving local data
+**Session ended.** A 401 opens the sign-in dialog described in section 22; nothing is lost.
 
-Nothing moves automatically; there is no forced migration.
+**Deleting.** Trash and restore are an update of `deleted_at`. Delete forever is a real `DELETE` carrying the version and is allowed only for owners and editors.
 
-1. On first sign-in, if the device workspace has robots, offer **Copy to my account** (also available later on the Account page).
-2. Show a preview with counts, and offer a backup download.
-3. Copy into the chosen workspace keeping IDs: robots, referenced images, custom weight classes and currency (workspace settings). Units and theme become user preferences. Safety snapshots stay on the device.
-4. Upload through the normal outbox, so an interrupted copy resumes and running it again creates no duplicates.
-5. Verify counts, then leave the device workspace untouched. The user may remove it later.
+**Backups** of the cloud workspace build a `.gworkshop` file from the loaded data (after a fresh fetch), in the existing format. A restore never replaces a cloud workspace: **Add from a backup file** adds the file's robots to My workshop, skips ids that already exist and says which (section 24). Replace-restore and safety copies are for This device only.
 
-The same path imports a `.gworkshop` file into a **new** cloud workspace. Device-database changes are a normal Dexie migration (version 3) with a fixture and the usual safety copy.
+## 24. Copying device projects to the cloud
 
-## 25. Object storage
+Nothing moves automatically, and signing in never uploads anything.
+
+1. In the cloud workspace, and on the Account page, **Copy projects from this device** lists the device robots with checkboxes (all selected) and shows counts, the cloud workspace's remaining room (100 robots), and a note that cover images are not copied until 1.8. It offers a backup download first.
+2. The person chooses **Copy**. One request (`POST /v1/workspaces/:id/import`, at most 100 robots) inserts them in one transaction keeping their ids; ids already present are skipped and reported. Over the quota, the whole copy is refused with a message and nothing is written.
+3. The result says how many were copied and which were skipped. Running it again creates no duplicates. The device workspace is left untouched; the person may remove it later.
+4. Optional, unchecked by default: **Also replace my cloud currency, weight classes and units with the ones from this device.**
+
+The same endpoint serves **Add from a backup file**: the file is validated as today (section 13), then offered through the same preview. Device-database migrations are unaffected.
+
+## 25. Object storage and images
+
+**Simplified 2026-12-09:** Object Storage is not used until attachments need it. Cloud cover images (1.8) are rows in an `images` table (bytes, content type, size, hash; immutable; at most 1.5 MB after the existing resize; 100 MB per workspace), written and read only through the Function, which checks the token, role, quota, size and real file type and serves the bytes with long-lived caching. This removes the bucket, presigned links and cleanup job. The rest of this section describes the Object Storage design to be used if attachments or published images are added; it is not built now.
 
 - One **private** bucket, `workspace-files`. Keys: `w/<workspaceId>/img/<imageId>`. No user-supplied names in keys.
 - **Upload:** the browser resizes as now (long edge 1600 px, at most 1.5 MB) and sends the bytes to the Function. It checks the token, edit permission, quota, size and the file's real type (JPEG, PNG or WebP; never SVG or HTML), writes the object and the row. Storage credentials never leave the server.
@@ -711,7 +727,7 @@ The same path imports a `.gworkshop` file into a **new** cloud workspace. Device
 - RLS and grants as in 20.3 and 22; ownership is enforced in the database, never only in the browser.
 - No database URL, API key or storage secret in the repository, bundle or logs. CI scans the built output for them. The repository is public.
 - A Content-Security-Policy allows scripts only from the app and connections only to the app and the Neon hosts.
-- Text from the server or files is rendered as text, never HTML. Server data is validated before entering Dexie.
+- Text from the server or files is rendered as text, never HTML. Server data is validated before use.
 - The function allows only the app's origin, verifies every session or token, limits body size, validates input with Zod, rate limits by user and address, and returns no internal errors.
 - Production: localhost sign-in disabled, trusted domains exact, email verification on.
 - GitHub: production secrets in a protected environment with required approval; no secrets for fork pull requests; branch protection on `main`.
@@ -723,11 +739,12 @@ The same path imports a `.gworkshop` file into a **new** cloud workspace. Device
 - E2. Anonymous and pending users can write nothing; anonymous can read only the library.
 - E3. Account deletion leaves no rows or objects of a sole owner and the account cannot sign in.
 - E4. Signing out and in as another user on one device shows none of the first user's data.
-- E5. Offline edits survive restart and arrive once after reconnection; an interrupted push repeats safely.
-- E6. Two devices editing one record produce a visible conflict and lose nothing.
-- E7. A deletion reaches other devices and does not reappear.
-- E8. Copying device data twice creates no duplicates; the device workspace is unchanged.
-- E9. An expired session keeps waiting changes.
+- E5. A save that fails (disconnected, server error, ended session) keeps the typed input on screen, shows Save failed, and succeeds when retried without creating a duplicate.
+- E6. Two devices editing one record: the second save is refused with a visible message and nothing is overwritten silently; Use the latest and Save mine over it both work.
+- E7. Deleting a robot on one device removes it from the other on its next refresh and it does not reappear.
+- E8. Nothing is copied from the device without the explicit action; copying twice creates no duplicates; over-quota copies write nothing; the device workspace is unchanged.
+- E9. An expired session opens the sign-in dialog, keeps the unsaved input, and the retry works; a different person cannot sign in over it.
+- E9a. While disconnected the banner shows, cloud edit controls are disabled and the device workspace still works; reconnecting restores editing.
 - E10. Users cannot upload to, list or fetch another workspace's images; oversized and wrong-type files are refused.
 - E11. Quotas reject excess with a clear message and no partial write.
 - E12. Table-coverage and built-output secret checks pass.
@@ -736,7 +753,7 @@ Existing A, B, C and D criteria and `.gworkshop` tests remain.
 
 ## 27. Cost and usage limits
 
-**Target:** $0 on the Free plan. Free limits stop service rather than charge, so the risk is **unavailability**: exhausted compute or egress suspends the project until the next month; full storage blocks writes. Offline editing and export keep working in that case.
+**Target:** $0 on the Free plan. Free limits stop service rather than charge, so the risk is **unavailability**: exhausted compute or egress suspends the project until the next month; full storage blocks writes. The device workspace and exporting loaded data keep working; cloud editing stops.
 
 **Limits enforced in the database or Function** (adjustable per workspace by an administrator):
 
@@ -748,13 +765,13 @@ Existing A, B, C and D criteria and `.gworkshop` tests remain.
 | Own components per workspace | 2,000 |
 | Revisions per robot | 30, at most 1 MB each |
 | Images per workspace | 100 MB, 1.5 MB each |
-| Changes per push | 500 |
+| Robots per copy or backup import | 100 (the workspace limit) |
 | Requests per user / per address | 120 / 300 per minute |
 | Sign-in requests per address | 30 per minute |
 | Image uploads per user | 10 per minute |
 | Rows per API response | 1,000 |
 
-**Measures:** approval gate (O12); no polling; sync only changed rows and name needed columns; library fetched only when its version changes; images cached on device; compute capped at 0.5 CU; CI uses the development project and deletes its branches (with expiry as a fallback); tombstones older than 180 days are purged, and a device offline longer does a full resync.
+**Measures:** approval gate (O12); no polling (refresh on open, focus and save only); name needed columns; library fetched when needed and reused while its version is unchanged; images immutable and cached by the browser; compute capped at 0.5 CU; CI uses the development project and deletes its branches (with expiry as a fallback).
 
 **Limits of these measures:** Neon has no rate limiter, so the function counts requests in Postgres. Refused requests still use some compute, and a distributed attack is not stopped. Approval, quotas and blocking an account are the other controls. The Free plan has no usage alerts: check the Console weekly. Move to Launch when storage passes 700 MB, or compute or egress passes 70% in a month, or others rely on the service (alerts, longer restore history).
 
@@ -767,7 +784,7 @@ Development (`golden-workshop-dev`) exists; see [POC-1.4.md](POC-1.4.md). The re
 2. New project `golden-workshop`, region `aws-us-east-2`, IP Allow and Private Networking off. Compute 0.25–0.5 CU.
 3. **Better Auth → Enable Auth.** Application name `Golden Workshop`; sign-up with email; verify at sign-up with codes; **Allow Localhost off**; Organization plugin off; no social sign-in. Do **not** enable the Data API.
 4. **Auth → Configuration → Domains:** the app and API subdomains, `https://`, no trailing slash.
-5. **Object storage → New bucket** `workspace-files`, **private** (cannot be changed later).
+5. ~~Object storage bucket~~ Deferred (section 25): no bucket is created until attachments.
 6. **Settings → Functions → Custom domains:** the API subdomain, after the first deploy; add the CNAME at the DNS provider.
 7. Organisation **Settings → API keys:** project-scoped keys, one for CI (GitHub environment `production`, restricted to `main`, required reviewer) and one for account deletion (function secret).
 8. After registering, approve your own account and add it as administrator with the SQL provided by 1.6.
