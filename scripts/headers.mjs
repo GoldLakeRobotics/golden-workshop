@@ -8,7 +8,7 @@ export function buildHeaders(api) {
   if (url.protocol !== 'https:' || url.origin !== api) throw new Error('The API origin must look like https://api.example.com')
   const csp = [
     "default-src 'self'",
-    "script-src 'self'",
+    "script-src 'self' 'wasm-unsafe-eval'", // WebAssembly only (the WebP encoder for Safari); no eval of scripts
     "style-src 'self' 'unsafe-inline'", // React sets some inline style attributes
     "img-src 'self' data: blob:",
     "font-src 'self'",

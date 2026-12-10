@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { webpSize } from '../src/domain/image'
+import { webp } from './api/storage'
 import { convertTotal, currencyForLocale, formatMoney, moneyToText, parseMoney, totalsByCurrency } from '../src/domain/money'
 import { copyName, EMPTY_ROBOT, robotInputSchema } from '../src/domain/robot'
 import { defaultSettings } from '../src/domain/settings'
@@ -87,5 +89,29 @@ describe('settings and robots', () => {
   it('names copies without piling up suffixes', () => {
     expect(copyName('Bob', ['Bob'])).toBe('Bob (copy)')
     expect(copyName('Bob (copy)', ['Bob', 'Bob (copy)'])).toBe('Bob (copy 2)')
+  })
+})
+
+describe('webpSize', () => {
+  it('reads the size of each kind of still WebP', () => {
+    expect(webpSize(webp(1600, 1200))).toEqual({ width: 1600, height: 1200 }) // lossless
+    const lossy = new Uint8Array(webp())
+    lossy.set([...'VP8 '].map((c) => c.charCodeAt(0)), 12)
+    lossy.set([0x9d, 0x01, 0x2a, 0x40, 0x06, 0xb0, 0x04], 23)
+    expect(webpSize(lossy.buffer)).toEqual({ width: 1600, height: 1200 })
+    const extended = new Uint8Array(webp())
+    extended.set([...'VP8X'].map((c) => c.charCodeAt(0)), 12)
+    extended.set([0, 0, 0, 0, 0x3f, 0x06, 0, 0xaf, 0x04, 0], 20)
+    expect(webpSize(extended.buffer)).toEqual({ width: 1600, height: 1200 })
+  })
+
+  it('refuses animations, other formats and files whose length is wrong', () => {
+    const animated = new Uint8Array(webp())
+    animated.set([...'VP8X'].map((c) => c.charCodeAt(0)), 12)
+    animated[20] = 0x02
+    expect(webpSize(animated.buffer)).toBeNull()
+    expect(webpSize(new ArrayBuffer(64))).toBeNull()
+    expect(webpSize(webp().slice(0, 40))).toBeNull()
+    expect(webpSize(new ArrayBuffer(8))).toBeNull()
   })
 })

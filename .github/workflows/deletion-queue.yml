@@ -32,3 +32,6 @@ jobs:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
           NEON_BRANCH_ID: ${{ vars.NEON_BRANCH_ID }}
+      # Retries the removal of any cover image that storage could not remove at the time (specification section 25).
+      - run: curl --fail --silent --show-error --retry 3 -X POST https://api.goldlakerobotics.com/sweep
+        if: always()

@@ -10,6 +10,8 @@ export interface RobotRoutes {
   run: <T>(c: { get: (key: 'user') => string }, work: (query: Query) => Promise<T>) => Promise<T>
   body: <T>(c: { req: { json: () => Promise<unknown> } }, schema: z.ZodType<T>) => Promise<T>
   Fail: new (status: 400 | 401 | 403 | 404 | 409 | 413 | 429, message: string, code?: string) => Error
+  /** Removes objects queued for removal (images.ts). */
+  tidy: () => Promise<void>
   /** A copy or backup import adds at most this many robots. */
   maxImport: number
 }
@@ -45,7 +47,7 @@ const importBody = z.strictObject({
   settings: z.strictObject({ currency: z.string().regex(/^[A-Z]{3}$/).optional(), weightClasses: weightClasses.optional(), units: units.optional() }).optional(),
 })
 
-const COLUMNS = `id, name, description, weight_class_id, weight_limit_kg, budget_minor, budget_currency, status, cad_url, notes,
+export const COLUMNS = `id, name, description, weight_class_id, weight_limit_kg, budget_minor, budget_currency, status, cad_url, notes,
   cover_image_id, archived_at, deleted_at, created_at, updated_at, version`
 const iso = (value: unknown) => (value instanceof Date ? value.toISOString() : (value as string | null))
 export const record = (r: Record<string, unknown>) => ({
@@ -73,7 +75,7 @@ function columnsOf(changes: Partial<Record<keyof typeof fields | 'id', unknown>>
   return out
 }
 
-export function robotRoutes({ app, run, body, Fail, maxImport }: RobotRoutes) {
+export function robotRoutes({ app, run, body, Fail, tidy, maxImport }: RobotRoutes) {
   const notFound = () => new Fail(404, 'Not found.', 'NOT_FOUND')
   const conflict = (what: string, current: unknown) =>
     Object.assign(new Fail(409, `This ${what} was changed on another device or tab.`, 'VERSION_CONFLICT'), { current })
@@ -94,6 +96,8 @@ export function robotRoutes({ app, run, body, Fail, maxImport }: RobotRoutes) {
       await visible(q, ws)
       return (await q(`SELECT ${COLUMNS} FROM app.robots WHERE workspace_id = $1 AND purged_at IS NULL ORDER BY created_at, id LIMIT 1000`, [ws])).rows
     })
+    // Catches up on anything storage could not remove earlier.
+    await tidy()
     return c.json({ robots: rows.map(record) })
   })
 
@@ -153,6 +157,7 @@ export function robotRoutes({ app, run, body, Fail, maxImport }: RobotRoutes) {
       if (!current.deleted_at) throw new Fail(409, 'Only a robot in Trash can be deleted for good.', 'REFUSED')
       throw new Fail(403, 'You cannot delete this robot.', 'FORBIDDEN')
     })
+    await tidy() // its picture went with it
     return c.json({ ok: true })
   })
 

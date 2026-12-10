@@ -110,7 +110,8 @@ export const hasUnsaved = () => pending.size > 0
 const offline = () => new AccountError('OFFLINE', OFFLINE_MESSAGE)
 
 /** Records what a failure says about the connection and the session, then passes it on. */
-async function api<T>(path: string, options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {}): Promise<T> {
+type CallOptions = NonNullable<Parameters<typeof authed>[1]>
+async function api<T>(path: string, options: CallOptions = {}): Promise<T> {
   try {
     const result = await authed<T>(path, options)
     if (connection !== 'online' || sessionEnded) {
@@ -201,7 +202,7 @@ async function doRefresh() {
 
 export function resetCloud() {
   for (const timer of timers.values()) window.clearTimeout(timer)
-  timers.clear(); chains.clear(); own.clear(); madeHere.clear(); server.clear(); pending.clear()
+  timers.clear(); chains.clear(); own.clear(); madeHere.clear(); server.clear(); pending.clear(); pictures.clear()
   phase = 'idle'; problem = ''; workspaceId = null; settings = null; settingsVersion = 0
   connection = 'online'; sessionEnded = false; lastSavedAt = null; refreshedAt = 0
   emit()
@@ -230,16 +231,21 @@ function store(record: CloudRobot) {
 async function patch(id: string, changes: Fields, base: number): Promise<CloudRobot> {
   const ws = writable()
   try {
-    const record = parse(await api(`/v1/workspaces/${ws}/robots/${id}`, { method: 'PATCH', body: { version: effectiveBase(id, base), changes } }))
-    const mine = own.get(id) ?? new Set<number>()
-    mine.add(record.version)
-    own.set(id, mine)
-    store(record)
-    lastSavedAt = new Date().toISOString()
-    return record
+    return saved(await api(`/v1/workspaces/${ws}/robots/${id}`, { method: 'PATCH', body: { version: effectiveBase(id, base), changes } }))
   } catch (error) {
     throw asConflict(error, 'robot')
   }
+}
+
+/** Takes in the record a change of ours produced. */
+function saved(raw: unknown): CloudRobot {
+  const record = parse(raw)
+  const mine = own.get(record.id) ?? new Set<number>()
+  mine.add(record.version)
+  own.set(record.id, mine)
+  store(record)
+  lastSavedAt = new Date().toISOString()
+  return record
 }
 
 function asConflict(error: unknown, what: string): unknown {
@@ -365,6 +371,56 @@ export function saveMineOverIt(id: string) {
   void flush(id)
 }
 
+// ---- Cover images. Bytes are kept in memory only, like everything else here; an image never changes once stored.
+const pictures = new Map<string, Promise<ArrayBuffer>>()
+const RETRY_MS = 15_000
+
+/** Many pictures in a row (a backup, a copy) can meet the request limit: wait and carry on. */
+async function patiently<T>(call: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call()
+    } catch (error) {
+      if (attempt > 4 || !(error instanceof AccountError) || error.code !== 'RATE_LIMITED') throw error
+      await new Promise((resolve) => window.setTimeout(resolve, RETRY_MS))
+    }
+  }
+}
+
+export function coverBytes(imageId: string): Promise<ArrayBuffer> {
+  const known = pictures.get(imageId)
+  if (known) return known
+  const loading = patiently(() => api<ArrayBuffer>(`/v1/workspaces/${workspaceId}/images/${imageId}`, { binary: true }))
+  pictures.set(imageId, loading)
+  loading.catch(() => pictures.delete(imageId))
+  return loading
+}
+
+/** The same image id sent twice counts once, so pressing Save again after a lost answer is safe. */
+export function uploadCover(id: string, image: { id: string; bytes: ArrayBuffer }): Promise<void> {
+  return changeCover(id, (ws, version) =>
+    patiently(() => api(`/v1/workspaces/${ws}/robots/${id}/cover?version=${version}&image=${image.id}`, { method: 'PUT', webp: image.bytes })),
+  ).then(() => void pictures.set(image.id, Promise.resolve(image.bytes)))
+}
+
+export const removeCover = (id: string): Promise<void> =>
+  changeCover(id, (ws, version) => api(`/v1/workspaces/${ws}/robots/${id}/cover?version=${version}`, { method: 'DELETE' }))
+
+function changeCover(id: string, send: (ws: string, version: number) => Promise<unknown>): Promise<void> {
+  return enqueue(id, async () => {
+    const ws = writable()
+    const record = server.get(id)
+    if (!record) throw new AccountError('NOT_FOUND', 'This robot no longer exists.')
+    try {
+      saved(await send(ws, effectiveBase(id, record.version)))
+    } catch (error) {
+      throw asConflict(error, 'robot')
+    } finally {
+      emit()
+    }
+  })
+}
+
 // ---- Robots.
 export async function createRobot(input: RobotInput, id: string = crypto.randomUUID(), notes = ''): Promise<string> {
   const ws = writable()
@@ -382,7 +438,15 @@ export async function duplicateRobot(id: string): Promise<string> {
   if (!source) throw new AccountError('NOT_FOUND', 'This robot no longer exists.')
   const { name, description, weightClassId, weightLimitKg, budget, status, cadUrl, notes } = source
   const names = snapshot.robots.map((r) => r.name)
-  return createRobot({ name: copyName(name, names), description, weightClassId, weightLimitKg, budget, status, cadUrl }, undefined, notes)
+  const copy = await createRobot({ name: copyName(name, names), description, weightClassId, weightLimitKg, budget, status, cadUrl }, undefined, notes)
+  if (source.coverImageId) {
+    try {
+      await uploadCover(copy, { id: crypto.randomUUID(), bytes: await coverBytes(source.coverImageId) })
+    } catch (error) {
+      throw new AccountError('REFUSED', `The copy was made without its picture. ${reasonFor(error)}`)
+    }
+  }
+  return copy
 }
 
 export function deleteRobotForever(id: string): Promise<void> {

@@ -1,6 +1,6 @@
 # Golden Workshop: Specification
 
-Version 3.7, 2026-12-09. Milestones 1.5 (database foundation), 1.6 (accounts, section 30) and 1.7 (cloud workspace, section 31) done. **Simplified by the owner on 2026-12-09: signed-in users work cloud-first, with Neon as the only copy of their projects; no offline editing or synchronization of cloud projects (decision O18, sections 2, 23, 24 and the roadmap).** The GitHub Pages site is retired; `https://workshop.goldlakerobotics.com` is the permanent address.
+Version 3.8, 2026-12-09. Milestones 1.5 (database foundation), 1.6 (accounts, section 30), 1.7 (cloud workspace, section 31) and 1.8 (cover images, section 32) done. **Simplified by the owner on 2026-12-09: signed-in users work cloud-first, with Neon as the only copy of their projects; no offline editing or synchronization of cloud projects (decision O18, sections 2, 23, 24 and the roadmap).** The GitHub Pages site is retired; `https://workshop.goldlakerobotics.com` is the permanent address.
 
 Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions · 20 Cloud platform · 21 Cloud data model · 22 Accounts and authorization · 23 Cloud workspaces: saving and connection · 24 Copying device projects to the cloud · 25 Object storage · 26 Security and testing · 27 Cost and usage limits · 28 Neon setup · 29 Database foundation as built · 30 Accounts as built · 31 Cloud workspace as built
 
@@ -719,15 +719,21 @@ The same endpoint serves **Add from a backup file**: the file is validated as to
 
 ## 25. Object storage and images
 
-**Cover images (milestone 1.8), confirmed 2026-12-09.** Format WebP only. At most 500 KB (target 100–500 KB) and at most 1600 × 1600 pixels, aspect ratio kept. The browser resizes and compresses before uploading, lowering quality and then resolution automatically until the file fits, and shows a preview before the person saves. One cover per robot. 50 MB of images per workspace. The Function checks token, role, size, quota and the file's real type (WebP only; never SVG or HTML) before writing the object and its row. A cover that is replaced, or whose robot is permanently deleted (or whose account is deleted), is removed from storage by the Function at that moment. Access stays private: reads use presigned links. No attachment feature is built until it is scheduled. The rest of this section is the general design.
+**Cover images (milestone 1.8).** Confirmed by the owner 2026-12-09; design settled at the start of the milestone.
 
-- One **private** bucket, `workspace-files`. Keys: `w/<workspaceId>/img/<imageId>`. No user-supplied names in keys.
-- **Upload:** the browser resizes and compresses to WebP (limits above) and sends the bytes to the Function. It checks the token, edit permission, quota, size and the file's real type (JPEG, PNG or WebP; never SVG or HTML), writes the object and the row. Storage credentials never leave the server.
-- **Download:** the Function checks read permission and returns a presigned URL valid for 5 minutes. The app fetches once and keeps the bytes in Dexie, as today, so repeat views and offline use cost nothing. Anyone holding a link can use it until it expires.
-- Bucket CORS is limited to the app's origin.
-- Images stay immutable. The Function deletes the object when a cover is replaced or its robot is permanently deleted; lifecycle rules cannot be relied on, so there is no scheduled sweep until one is needed.
-- Later attachments use the same path with their own types and limits. Published images (Phase 4) are copied to a separate public bucket.
-- A database restore does not guarantee that objects match; the cleanup and a missing-image placeholder cover differences.
+*The picture.* WebP only, at most 500 KB (512,000 bytes; the app aims for 100–500 KB) and at most 1600 × 1600 pixels, aspect ratio kept, one still image. The browser resizes and compresses before saving, lowering quality and then size until it fits, and shows a preview; nothing is stored until the person chooses **Save image**. Browsers that cannot write WebP themselves (Safari) load a small WebAssembly encoder when needed. Re-encoding drops photo metadata. One cover per robot, in both workspaces; older JPEG or PNG covers on a device keep working and are converted when copied to the cloud.
+
+*Storage.* One **private** bucket, `workspace-files`, on each branch. Keys `w/<workspaceId>/img/<imageId>`, built by the server; no user-supplied names. A table `images` holds one row per object (workspace, robot, size in bytes, width, height). Storage credentials are the ones the platform gives the Function; they never leave it.
+
+*Access.* The app never talks to storage. `GET /v1/workspaces/:id/images/:imageId` checks the token and workspace membership and returns the bytes with `Cache-Control: no-store`; the app keeps them in memory only. There are no presigned or public links, so nothing can be passed on. (This replaces the presigned links planned earlier.)
+
+*Upload and replace.* `PUT …/robots/:rid/cover?version=&image=<new id>` with the WebP bytes. The Function checks origin, token, edit permission, the robot (not in Trash), the version, the size, the real file type and dimensions from the bytes, and the quota; only then: it records the row, writes the object, points the robot at it and removes the old row, in that order, so the old picture stays until the new one is in place. Repeating a request whose answer was lost succeeds without a second upload. `DELETE …/cover?version=` removes it.
+
+*No orphans.* Every object has a row before it exists. Removing a row for any reason (replacement, removal, permanent deletion of the robot, deletion of the workspace or account, failure) puts its key in a deletion queue by trigger, in the same transaction. The Function empties the queue after the change that filled it, again when a robot list is loaded, and once a day (`POST /sweep`, called by the deletion workflow); a key stays queued until storage confirms. An upload that never finished leaves a row no robot points at; after an hour it is removed the same way. A queued key is never one a row still names.
+
+*Quota.* 50 MB of cover images per workspace, enforced in the database under a lock; a replaced picture does not count against its successor.
+
+Moving a robot to Trash keeps its picture. **Duplicate** copies it. Backups include covers (section 13), and **Copy projects from this device** and **Add from a backup file** upload them after the robots, converting where needed; running a copy again also adds pictures that failed the first time. Later attachments would use the same mechanism with their own limits; published images (Phase 4) are copied to a separate public bucket. A database restore does not restore objects; a missing picture is shown as a placeholder.
 
 ## 26. Security and testing
 
@@ -774,12 +780,12 @@ Existing A, B, C and D criteria and `.gworkshop` tests remain.
 | Revisions per robot | 30, at most 1 MB each |
 | Images per workspace | 50 MB, 500 KB each, WebP |
 | Robots per copy or backup import | 100 (the workspace limit) |
-| Requests per user / per address | 120 / 300 per minute |
+| Requests per user / per address | 240 / 300 per minute |
 | Sign-in requests per address | 30 per minute |
-| Image uploads per user | 10 per minute |
+| Image uploads per user | 60 per minute |
 | Rows per API response | 1,000 |
 
-**Measures:** approval gate (O12); no polling (refresh on open, focus and save only); name needed columns; library fetched when needed and reused while its version is unchanged; images immutable and cached by the browser; compute capped at 0.5 CU; CI uses the development project and deletes its branches (with expiry as a fallback).
+**Measures:** approval gate (O12); no polling (refresh on open, focus and save only); name needed columns; library fetched when needed and reused while its version is unchanged; images immutable, fetched only when near the screen and then kept in memory; compute capped at 0.5 CU; CI uses the development project and deletes its branches (with expiry as a fallback).
 
 **Limits of these measures:** Neon has no rate limiter, so the function counts requests in Postgres. Refused requests still use some compute, and a distributed attack is not stopped. Approval, quotas and blocking an account are the other controls. The Free plan has no usage alerts: check the Console weekly. Move to Launch when storage passes 700 MB, or compute or egress passes 70% in a month, or others rely on the service (alerts, longer restore history).
 
@@ -792,7 +798,7 @@ Development (`golden-workshop-dev`) exists; see [POC-1.4.md](POC-1.4.md). The re
 2. New project `golden-workshop`, region `aws-us-east-2`, IP Allow and Private Networking off. Compute 0.25–0.5 CU.
 3. **Better Auth → Enable Auth.** Application name `Golden Workshop`; sign-up with email; verify at sign-up with codes; **Allow Localhost off**; Organization plugin off; no social sign-in. Do **not** enable the Data API.
 4. **Auth → Configuration → Domains:** the app and API subdomains, `https://`, no trailing slash.
-5. **Object storage → New bucket** `workspace-files`, **private** (cannot be changed later). Created with milestone 1.8, not before.
+5. **Object storage → New bucket** `workspace-files`, **private** (cannot be changed later): `neon buckets create workspace-files --project-id <id> --branch <name>` (milestone 1.8).
 6. **Settings → Functions → Custom domains:** the API subdomain, after the first deploy; add the CNAME at the DNS provider.
 7. Organisation **Settings → API keys:** project-scoped keys, one for CI (GitHub environment `production`, restricted to `main`, required reviewer) and one for account deletion (function secret).
 8. After registering, approve your own account and add it as administrator with the SQL provided by 1.6.
@@ -829,3 +835,12 @@ Roles, tables, policies, functions and storage credentials are created by migrat
 - **Interface.** The sidebar switcher (My workshop / This device) appears for an approved account and is remembered per account (default: My workshop). `useWorkspace` gives the screens one interface for both workspaces. The top of a cloud page shows Saving…, Saved at, Save failed, a conflict, or Sign in again, with Try again and Refresh; the disconnected banner disables editing; the sign-in-again dialog has a fixed email and keeps unsaved input; signing out and signing in as someone else are guarded while input is unsaved. Cover images, the backup reminder, safety copies and replace-restore exist only on This device in 1.7.
 - **Copying.** Robots list, cloud workspace: **Copy projects from this device…** and **Add from a backup file…** open the preview of section 24. Settings, cloud: **Download backup of My workshop** (a `.gworkshop` file built after a fresh fetch).
 - **Environments.** Migration 0003 and the function are applied to development and production; production registration stays closed.
+
+## 32. Cover images as built (milestone 1.8)
+
+- **Database.** Migration `0004_cover_images.sql`: `images` (one row per object, tied to its robot and workspace) and `storage_deletions` (keys waiting to be removed), both with RLS enabled and forced. The API role can read, insert and delete `images` under the workspace policies, and has no access to the queue except through four functions: sweep unfinished uploads, queue an object no row names, list pending keys, mark one removed. A trigger enforces the 50 MB allowance under a workspace lock (override: `image_bytes_per_workspace` in the workspace's `limits`), and another queues the key of any removed row, so cascades from robot, workspace and account deletion need no extra code.
+- **Function.** `functions/api/images.ts` holds the routes of section 25; `storage.ts` signs requests to the bucket's S3 interface (`aws4fetch`) with the credentials the platform injects. The bytes are checked by `webpSize` (`src/domain/image.ts`): a still RIFF/WebP whose stated length matches the file, within 1600 × 1600 and 512,000 bytes. The header is checked; the picture is not decoded on the server. A storage failure answers `502 STORAGE` and leaves the old picture. `POST /sweep` needs no sign-in (it can only finish queued removals) and is limited to 5 a minute per address.
+- **App.** `src/features/images` prepares pictures (`prepare.ts`: canvas, or `@jsquash/webp` where the browser cannot write WebP, cached for offline use after first need) and shows them (`Picture.tsx`). The policy allows WebAssembly (`'wasm-unsafe-eval'`) and still no script evaluation. Cloud pictures are fetched through the API when near the screen and held in memory only.
+- **Backups and copies.** The cloud backup includes the pictures; one that no longer exists is left out and reported. Copying from this device or a backup file uploads pictures after the robots, adds them to robots already copied that have none, and lists any that failed.
+- **Environments.** Bucket `workspace-files` (private) and migration 0004 on development and production; production registration stays closed.
+

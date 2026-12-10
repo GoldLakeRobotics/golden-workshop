@@ -9,7 +9,7 @@ import { BackupReminder } from '../backup/BackupReminder'
 import { CloudImport } from '../workspace/CloudImport'
 import { useWorkspace } from '../workspace/useWorkspace'
 import { className } from './classes'
-import { CoverImage } from './cover'
+import { CoverImage } from '../images/Picture'
 import { RobotForm } from './RobotForm'
 import { Unavailable } from '../workspace/Unavailable'
 
@@ -67,7 +67,7 @@ export function RobotsPage() {
         <ul>
           {shown.map((r) => (
             <li key={r.id} className="flex items-center gap-2 border-b border-line py-1.5">
-              {ws.mode === 'device' && r.coverImageId && <CoverImage imageId={r.coverImageId} alt="" className="size-10 shrink-0 rounded object-cover" />}
+              {r.coverImageId && <CoverImage cloud={ws.mode === 'cloud'} imageId={r.coverImageId} alt="" className="size-10 shrink-0 rounded object-cover" />}
               <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
                 <Link to={`/robots/${r.id}`} className="link block truncate font-semibold sm:flex-1">
                   {r.name}
@@ -115,7 +115,7 @@ export function RobotsPage() {
 
       {doomed && (
         <Dialog title="Delete permanently?" onClose={() => setDoomed(null)}>
-          <p className="mb-4">“{doomed.name}”, its notes{ws.mode === 'device' ? ' and cover image' : ''} will be removed. This cannot be undone, unless an earlier backup {ws.mode === 'device' ? 'or safety copy ' : ''}includes it.</p>
+          <p className="mb-4">“{doomed.name}”, its notes and cover image will be removed. This cannot be undone, unless an earlier backup {ws.mode === 'device' ? 'or safety copy ' : ''}includes it.</p>
           <div className="flex justify-end gap-2">
             <button type="button" className="button" autoFocus onClick={() => setDoomed(null)}>
               Cancel

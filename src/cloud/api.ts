@@ -2,25 +2,33 @@ import { API_ORIGIN } from './config'
 import { offlineError, toAccountError } from './errors'
 
 interface Options {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
+  /** A picture sent as it is, instead of a JSON body. */
+  webp?: ArrayBuffer
+  /** The answer is a file, not JSON. */
+  binary?: boolean
   token?: string
 }
 
 /** One call to the account service. The session cookie goes along; failures come back as worded AccountErrors. */
-export async function request<T = unknown>(path: string, { method = 'GET', body, token }: Options = {}): Promise<T> {
+export async function request<T = unknown>(path: string, { method = 'GET', body, webp, binary, token }: Options = {}): Promise<T> {
   let response: Response
   try {
     response = await fetch(API_ORIGIN + path, {
       method,
       credentials: 'include',
-      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: {
+        ...(webp ? { 'content-type': 'image/webp' } : body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: webp ?? (body === undefined ? undefined : JSON.stringify(body)),
     })
   } catch {
     throw offlineError()
   }
-  const data: unknown = await response.json().catch(() => null)
+  const data: unknown = binary && response.ok ? await response.arrayBuffer().catch(() => null) : await response.json().catch(() => null)
+  if (binary && response.ok && data === null) throw offlineError()
   if (!response.ok) throw toAccountError(response.status, data)
   return data as T
 }

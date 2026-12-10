@@ -2,6 +2,7 @@
 // The API against a real database: sign-in required, cross-user isolation (E1, E2), account routes, limits and safe errors.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp, LIMITS, MANAGED_ROUTES, type Deps } from '../../functions/api/app.ts'
+import { memoryStorage } from './storage.ts'
 import { createTestDatabase, hasDatabase, type TestDatabase } from '../db/harness.ts'
 
 const ORIGIN = 'https://workshop.example.com'
@@ -40,7 +41,7 @@ describe.skipIf(!hasDatabase)('API', () => {
   let B: string
   let n = 0
   const auth = fakeAuth()
-  const make = (extra: Partial<Deps> = {}) => createApp({ db: db.api, verify, origins: [ORIGIN], authBaseUrl: AUTH, registrationOpen: true, fetchAuth: auth.fetch, ...extra })
+  const make = (extra: Partial<Deps> = {}) => createApp({ db: db.api, verify, origins: [ORIGIN], authBaseUrl: AUTH, registrationOpen: true, fetchAuth: auth.fetch, storage: memoryStorage().storage, ...extra })
   let app: ReturnType<typeof createApp>
 
   /** A request from a caller with its own address, so the address limit of one test never affects another. */

@@ -1,11 +1,13 @@
-// The API (milestones 1.5 and 1.6): who is calling, how often, from where, and what the database lets them see.
+// The API (milestones 1.5 to 1.8): who is calling, how often, from where, and what the database lets them see.
 // Everything is injected, so the tests run the same code against a throwaway Postgres with signed test tokens.
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import type pg from 'pg'
 import { z } from 'zod'
+import { imageRoutes, tidyStorage } from './images.ts'
 import { robotRoutes, units } from './robots.ts'
+import type { Storage } from './storage.ts'
 
 export interface Deps {
   /** A pool that connects as the restricted `app_api` role. */
@@ -18,6 +20,8 @@ export interface Deps {
   authBaseUrl: string
   /** Whether new accounts may be created. Closed until the beta starts; people with accounts can still sign in. */
   registrationOpen: boolean
+  /** The private bucket for cover images. The tests use one in memory. */
+  storage: Storage
   /** Replaces some of the default limits; the tests use small ones. */
   limits?: Partial<typeof LIMITS>
   /** Replaces `fetch` for calls to the sign-in service; the tests use a fake one. */
@@ -25,7 +29,7 @@ export interface Deps {
 }
 
 /** The limits of specification section 27 that apply to every request. */
-export const LIMITS = { perAddress: 300, perUser: 120, auth: 30, perMinute: 60, bodyBytes: 1_048_576, authBodyBytes: 16_384, rows: 1000 }
+export const LIMITS = { perAddress: 300, perUser: 240, uploads: 60, auth: 30, perMinute: 60, bodyBytes: 1_048_576, authBodyBytes: 16_384, rows: 1000 }
 
 /** The only sign-in service calls the browser may make through this API. */
 export const MANAGED_ROUTES: Record<'GET' | 'POST', string[]> = {
@@ -51,7 +55,7 @@ const meBody = z.strictObject({ displayName: z.string().trim().min(1).max(100).n
   .refine((b) => b.displayName !== undefined || b.preferences !== undefined)
 const deleteBody = z.object({ password: z.string().min(1).max(200) }).strict()
 
-export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, limits: custom, fetchAuth = fetch }: Deps) {
+export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, storage, limits: custom, fetchAuth = fetch }: Deps) {
   const LIMIT = { ...LIMITS, ...custom }
   const allowed = (origin: string | undefined): origin is string => Boolean(origin && origins.includes(origin))
 
@@ -98,7 +102,7 @@ export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, 
     origin: (origin) => (allowed(origin) ? origin : null),
     credentials: true,
     allowHeaders: ['Content-Type', 'Authorization'],
-    allowMethods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     maxAge: 600,
   }))
   app.use('*', async (c, next) => {
@@ -125,6 +129,16 @@ export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, 
   })
 
   app.get('/health', (c) => c.json({ ok: true }))
+
+  const tidy = () => tidyStorage(db, storage)
+
+  // Run once a day by the deletion workflow, so that anything storage could not remove is tried again even if nobody is
+  // using the app. It needs no sign-in: all it can do is finish removals that are already queued.
+  app.post('/sweep', async (c) => {
+    await limit(`sweep:${clientIp(c.req.header('x-forwarded-for'))}`, 5)
+    await tidyStorage(db, storage, 100)
+    return c.json({ ok: true })
+  })
 
   // ---- Sign-in: forwarded to the managed service so that its session cookie belongs to this host, not to a third party's.
   app.on(['GET', 'POST'], '/managed/*', bodyLimit({ maxSize: LIMIT.authBodyBytes, onError: (c) => c.json({ error: 'That request is too large.', code: 'TOO_LARGE' }, 413) }), async (c) => {
@@ -216,6 +230,7 @@ export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, 
     const origin = c.req.header('origin') as string // requireOrigin has already insisted on one
     if (!(await passwordMatches(c.req.header('cookie'), origin, user, input.password))) throw new Fail(403, 'That password is not right.', 'PASSWORD_WRONG')
     await run(c, (q) => q('SELECT app.request_deletion()'))
+    await tidyStorage(db, storage, 200) // pictures in the workspaces that went with the account
     return c.json({ ok: true })
   })
 
@@ -224,7 +239,8 @@ export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, 
     return c.json({ workspaces: rows })
   })
 
-  robotRoutes({ app, run, body, Fail, maxImport: 100 })
+  robotRoutes({ app, run, body, Fail, tidy, maxImport: 100 })
+  imageRoutes({ app, run, Fail, storage, tidy, limitUploads: (user) => limit(`upload:${user}`, LIMIT.uploads) })
 
   app.notFound((c) => c.json({ error: 'Not found.', code: 'NOT_FOUND' }, 404))
   return app

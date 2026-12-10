@@ -40,7 +40,7 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
 
   it('applies each migration once', async () => {
     expect(await migrate(db.owner)).toEqual([])
-    expect((await db.owner.query('SELECT name FROM app.migrations')).rows.map((r) => r.name)).toEqual(['0001_foundation.sql', '0002_accounts.sql', '0003_cloud_robots.sql'])
+    expect((await db.owner.query('SELECT name FROM app.migrations')).rows.map((r) => r.name)).toEqual(['0001_foundation.sql', '0002_accounts.sql', '0003_cloud_robots.sql', '0004_cover_images.sql'])
   })
 
   describe('E1: users cannot reach each other\'s rows', () => {
@@ -267,7 +267,7 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
           WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'`,
       )).rows
       expect(tables.map((t) => t.name).sort()).toEqual([
-        'app.deletion_queue', 'app.migrations', 'app.profiles', 'app.rate_limits', 'app.robots', 'app.workspace_members', 'app.workspace_settings', 'app.workspaces',
+        'app.deletion_queue', 'app.images', 'app.migrations', 'app.profiles', 'app.rate_limits', 'app.robots', 'app.storage_deletions', 'app.workspace_members', 'app.workspace_settings', 'app.workspaces',
       ])
       for (const table of tables) expect({ name: table.name, enabled: table.enabled, forced: table.forced }).toEqual({ name: table.name, enabled: true, forced: true })
     })
@@ -277,7 +277,7 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
         `SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee = 'app_api' AND table_schema = 'app' ORDER BY 1, 2`,
       )).rows.map((r) => `${r.table_name}:${r.privilege_type}`)
       expect(grants).toEqual([
-        'profiles:SELECT', 'robots:DELETE', 'robots:SELECT', 'workspace_members:SELECT', 'workspace_settings:SELECT', 'workspaces:SELECT',
+        'images:DELETE', 'images:SELECT', 'profiles:SELECT', 'robots:DELETE', 'robots:SELECT', 'workspace_members:SELECT', 'workspace_settings:SELECT', 'workspaces:SELECT',
       ])
       const anyone = (await db.owner.query(`SELECT count(*)::int AS n FROM information_schema.role_table_grants WHERE grantee = 'PUBLIC' AND table_schema = 'app'`)).rows[0].n
       expect(anyone).toBe(0)
@@ -310,7 +310,9 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
       const callable = (await db.owner.query(
         `SELECT p.proname FROM pg_proc p WHERE p.pronamespace = 'app'::regnamespace AND has_function_privilege('app_api', p.oid, 'EXECUTE') ORDER BY 1`,
       )).rows.map((r) => r.proname)
-      expect(callable).toEqual(['ensure_profile', 'has_role', 'hit', 'is_active', 'request_deletion', 'uid'])
+      expect(callable).toEqual([
+        'ensure_profile', 'has_role', 'hit', 'is_active', 'pending_removals', 'queue_stray_object', 'removal_done', 'request_deletion', 'sweep_images', 'uid',
+      ])
     })
 
     it('sets a search path on every SECURITY DEFINER function', async () => {

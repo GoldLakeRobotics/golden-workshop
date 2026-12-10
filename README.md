@@ -37,7 +37,7 @@ Live at https://workshop.goldlakerobotics.com. `.github/workflows/ci.yml` checks
 
 ## Database and API
 
-`db/migrations` holds the Postgres schema for the cloud features, `functions/api` the Neon Function that serves it. Accounts (milestone 1.6) and the cloud workspace (1.7) use them; specification sections 29, 30 and 31 describe them. The dev server has no accounts unless `API_ORIGIN` is set; a production build talks to `https://api.goldlakerobotics.com`.
+`db/migrations` holds the Postgres schema for the cloud features, `functions/api` the Neon Function that serves it. Accounts (milestone 1.6), the cloud workspace (1.7) and cover images (1.8) use them; specification sections 29 to 32 describe them. Cover images live in a private Neon Object Storage bucket, `workspace-files`, which each branch needs once: `neon buckets create workspace-files --project-id <id> --branch <name>`. The dev server has no accounts unless `API_ORIGIN` is set; a production build talks to `https://api.goldlakerobotics.com`.
 
 ```
 npm run db:migrate                                  # applies new migrations to the database in .env

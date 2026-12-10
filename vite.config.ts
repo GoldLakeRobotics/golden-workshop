@@ -43,6 +43,8 @@ export default defineConfig(({ command }) => ({
         cacheId: 'golden-workshop',
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
         cleanupOutdatedCaches: true,
+        // The WebP encoder is fetched only by browsers that need it, then kept for offline use.
+        runtimeCaching: [{ urlPattern: /\.wasm$/, handler: 'CacheFirst', options: { cacheName: 'golden-workshop-wasm' } }],
       },
     }),
   ],

@@ -8,14 +8,15 @@ import { isHttpUrl, STATUS_LABELS, type Robot, type RobotInput } from '../../dom
 import type { Settings } from '../../domain/settings'
 import { formatQuantity } from '../../domain/units'
 import { className } from './classes'
-import { CoverDialog, CoverImage } from './cover'
+import { CoverImage } from '../images/Picture'
+import { CoverDialog } from './cover'
 import { Unavailable } from '../workspace/Unavailable'
 import { useWorkspace, type RobotRow } from '../workspace/useWorkspace'
 import { CloudNotes, Notes } from './Notes'
 import { RobotForm } from './RobotForm'
 
 /** Read-only headlines. Totals join it when the BOM exists (SPECIFICATION.md section 11). */
-function Overview({ robot, settings }: { robot: Robot; settings: Settings }) {
+function Overview({ robot, settings, cloud }: { robot: Robot; settings: Settings; cloud: boolean }) {
   const rows: [string, string][] = [
     ['Weight class', className(robot.weightClassId, settings.weightClasses)],
     ['Weight limit', formatQuantity(robot.weightLimitKg, settings.robotMassUnit)],
@@ -25,7 +26,7 @@ function Overview({ robot, settings }: { robot: Robot; settings: Settings }) {
   return (
     <>
       {robot.coverImageId && (
-        <CoverImage imageId={robot.coverImageId} alt={`Cover of ${robot.name}`} className="mb-4 h-auto max-h-72 w-auto max-w-full rounded" />
+        <CoverImage cloud={cloud} imageId={robot.coverImageId} alt={`Cover of ${robot.name}`} className="mb-4 h-auto max-h-72 w-auto max-w-full rounded" />
       )}
       <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1.5">
         {rows.map(([term, value]) => (
@@ -92,11 +93,9 @@ export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
             <button type="button" className="button" disabled={!canEdit} onClick={() => setEditing({ base: robot.version, initial: robot })}>
               Edit
             </button>
-            {ws.mode === 'device' && (
-              <button type="button" className="button" onClick={() => setCovering(true)}>
-                Image
-              </button>
-            )}
+            <button type="button" className="button" disabled={!canEdit} onClick={() => setCovering(true)}>
+              Image
+            </button>
             <button type="button" className="button" disabled={!canEdit} onClick={() => run(async () => navigate(`/robots/${await ws.duplicate(robot.id)}`))}>
               Duplicate
             </button>
@@ -131,11 +130,11 @@ export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
           </nav>
           {tab === 'notes' ? (
             ws.mode === 'cloud' ? <CloudNotes key={robot.id} robot={robot} /> : <Notes key={robot.id} robotId={robot.id} saved={robot.notes} />
-          ) : <Overview robot={robot} settings={settings} />}
+          ) : <Overview robot={robot} settings={settings} cloud={ws.mode === 'cloud'} />}
         </>
       )}
 
-      {covering && ws.mode === 'device' && <CoverDialog robot={robot} onClose={() => setCovering(false)} />}
+      {covering && <CoverDialog robot={robot} cloud={ws.mode === 'cloud'} canEdit={canEdit} onClose={() => setCovering(false)} />}
 
       {editing && (
         <Dialog title="Edit robot" onClose={() => (setEditing(null), setConflict(null))}>

@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+// @ts-expect-error a plain script with no type declarations
+import { buildHeaders } from '../scripts/headers.mjs'
 
 // wipe() opens the manifest as a plain page; a service worker would answer with the app.
 test.use({ locale: 'en-GB', acceptDownloads: true, serviceWorkers: 'block' })
@@ -33,6 +35,10 @@ async function setUp(page: Page) {
   await page.getByLabel('Notes').fill('Spare belts in the red box. Ünïcode ✓')
   await page.getByRole('button', { name: 'Image' }).click()
   await dialog(page).getByLabel('Choose an image').setInputFiles(await photo(page))
+  // The result is shown before anything is stored.
+  await expect(dialog(page).getByRole('img', { name: 'Preview of the new cover' })).toBeVisible()
+  await expect(dialog(page).getByText(/Preview: 1600 × 1200 pixels, \d+ KB/)).toBeVisible()
+  await dialog(page).getByRole('button', { name: 'Save image' }).click()
   await expect(dialog(page).getByRole('img', { name: 'Cover of Archivist' })).toBeVisible()
   await dialog(page).getByRole('button', { name: 'Done' }).click()
 }
@@ -60,6 +66,30 @@ async function wipe(page: Page) {
   await expect(page.getByText('No robots yet')).toBeVisible()
 }
 
+test('makes WebP even where the browser cannot encode it itself, under the live security policy', async ({ page }) => {
+  // The preview server sends no headers, so add the ones the host sends: the encoder must work under them.
+  const csp = /Content-Security-Policy: (.*)/.exec(buildHeaders('https://api.goldlakerobotics.com'))![1]!
+  await page.route('http://localhost:4173/', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': csp } })
+  })
+  const refused: string[] = []
+  page.on('console', (m) => m.text().includes('Content Security Policy') && refused.push(m.text()))
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.toBlob
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      original.call(this, callback, type === 'image/webp' ? 'image/png' : type, quality)
+    }
+  })
+  await setUp(page)
+  const stored = JSON.parse(await download(page)).data.images[0]
+  const bytes = Buffer.from(stored.data, 'base64')
+  expect(stored.type).toBe('image/webp')
+  expect(bytes.subarray(8, 12).toString()).toBe('WEBP')
+  expect(bytes.byteLength).toBeLessThanOrEqual(500 * 1024)
+  expect(refused).toEqual([])
+})
+
 test('resizes a cover image', async ({ page }) => {
   await setUp(page)
   await page.getByRole('link', { name: 'Overview' }).click()
@@ -69,6 +99,7 @@ test('resizes a cover image', async ({ page }) => {
   await expect.poll(() => cover.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
   const stored = JSON.parse(await download(page)).data.images
   expect(stored).toHaveLength(1)
+  expect(stored[0].type).toBe('image/webp')
   expect(Buffer.from(stored[0].data, 'base64').byteLength).toBeLessThanOrEqual(500 * 1024)
   await page.getByRole('link', { name: 'Robots' }).click()
   await page.getByRole('link', { name: 'Archivist' }).click()
@@ -76,6 +107,7 @@ test('resizes a cover image', async ({ page }) => {
   await dialog(page).getByLabel('Replace image').setInputFiles(asFile('not a picture', 'a.png'))
   await expect(dialog(page).getByRole('alert')).toContainText('not an image')
   await dialog(page).getByRole('button', { name: 'Remove image' }).click()
+  await dialog(page).getByRole('button', { name: 'Yes, remove it' }).click()
   await expect(dialog(page).getByLabel('Choose an image')).toBeVisible()
 })
 

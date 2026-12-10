@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../../functions/api/app.ts'
 import { createBody } from '../../functions/api/robots.ts'
 import { robotInputSchema } from '../../src/domain/robot.ts'
+import { memoryStorage } from './storage.ts'
 import { createTestDatabase, hasDatabase, type TestDatabase } from '../db/harness.ts'
 
 const ORIGIN = 'https://workshop.example.com'
@@ -30,7 +31,7 @@ describe.skipIf(!hasDatabase)('cloud robots', () => {
 
   beforeAll(async () => {
     db = await createTestDatabase()
-    app = createApp({ db: db.api, verify, origins: [ORIGIN], authBaseUrl: 'https://auth.example.test', registrationOpen: false })
+    app = createApp({ db: db.api, verify, origins: [ORIGIN], authBaseUrl: 'https://auth.example.test', registrationOpen: false, storage: memoryStorage().storage })
     for (const [u, status] of [['alice', 'active'], ['bob', 'active'], ['pat', 'pending']]) await db.owner.query('INSERT INTO app.profiles (user_id, status) VALUES ($1, $2)', [u, status])
     A = (await db.owner.query("SELECT app.create_workspace('alice', 'Alice', 'personal', 'USD') AS id")).rows[0].id
     B = (await db.owner.query("SELECT app.create_workspace('bob', 'Bob', 'personal', 'USD') AS id")).rows[0].id

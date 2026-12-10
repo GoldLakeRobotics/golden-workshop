@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -16,6 +17,8 @@ async function mockCloud(page: Page) {
     offline: false,
     robots: new Map<string, Rec>(),
     settings: { currency: 'GBP', weightClasses: [] as unknown[], version: 1 },
+    pictures: new Map<string, Buffer>(),
+    failUpload: false,
   }
   const robot = (body: Record<string, unknown>): Rec => ({
     description: '', weightClassId: null, weightLimitKg: null, budget: null, status: 'concept', cadUrl: '', notes: '', coverImageId: null,
@@ -25,12 +28,13 @@ async function mockCloud(page: Page) {
   await page.route(`${API}/**`, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
+    const isJson = request.headers()['content-type']?.includes('json') && request.postData()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const body = request.postData() ? (JSON.parse(request.postData()!) as Record<string, any>) : {}
+    const body = isJson ? (JSON.parse(request.postData()!) as Record<string, any>) : {}
     const cors = { 'access-control-allow-origin': ORIGIN, 'access-control-allow-credentials': 'true' }
     const json = (data: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data), headers: cors })
     if (request.method() === 'OPTIONS')
-      return route.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE' } })
+      return route.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE' } })
     if (world.offline) return route.abort('internetdisconnected')
     const key = `${request.method()} ${url.pathname}`
     if (key === 'GET /managed/get-session') return json(world.session ? { user: world.session } : null)
@@ -65,6 +69,26 @@ async function mockCloud(page: Page) {
         }
       }
       return json({ copied, skipped })
+    }
+    const picture = /^\/v1\/workspaces\/w1\/images\/([^/]+)$/.exec(url.pathname)
+    if (picture) {
+      const bytes = world.pictures.get(picture[1]!)
+      return bytes ? route.fulfill({ status: 200, contentType: 'image/webp', body: bytes, headers: cors }) : json({ code: 'NOT_FOUND' }, 404)
+    }
+    const cover = /^\/v1\/workspaces\/w1\/robots\/([^/]+)\/cover$/.exec(url.pathname)
+    if (cover) {
+      const current = world.robots.get(cover[1]!)
+      if (!current) return json({ code: 'NOT_FOUND' }, 404)
+      const image = request.method() === 'PUT' ? url.searchParams.get('image')! : null
+      if (current.coverImageId === image) return json(current)
+      if (current.version !== Number(url.searchParams.get('version')))
+        return json({ error: 'This robot was changed on another device or tab.', code: 'VERSION_CONFLICT', current }, 409)
+      if (image && world.failUpload) return json({ error: 'The picture could not be stored. Try again.', code: 'STORAGE' }, 502)
+      world.pictures.delete(current.coverImageId as string)
+      if (image) world.pictures.set(image, request.postDataBuffer()!)
+      const next = { ...current, coverImageId: image, version: current.version + 1 }
+      world.robots.set(current.id, next)
+      return json(next)
     }
     const m = /^\/v1\/workspaces\/w1\/robots\/([^/]+)$/.exec(url.pathname)
     if (m && request.method() === 'PATCH') {
@@ -168,7 +192,7 @@ test('the two workspaces are separate, and device robots are copied only on requ
   expect(world.robots.size).toBe(0)
 
   await page.getByRole('button', { name: 'Copy projects from this device…' }).click()
-  await expect(dialog(page).getByText('Cover images are not copied yet')).toBeVisible()
+  await expect(dialog(page).getByText('Cover pictures are copied too')).toBeVisible()
   await dialog(page).getByRole('button', { name: 'Copy 1' }).click()
   await expect(dialog(page).getByRole('status')).toContainText('Copied 1 robot to My workshop.')
   await dialog(page).getByRole('button', { name: 'Done' }).click()
@@ -304,6 +328,108 @@ test('signing out warns when something is not saved', async ({ page }) => {
   await expect.poll(() => asked).toContain('not saved yet')
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
   await expect(page.getByRole('complementary')).toContainText('Alice')
+})
+
+/** A noisy picture made in the page, so there is real resizing to do. */
+async function photo(page: Page, hue = 0) {
+  const base64 = await page.evaluate((h) => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 2000, height: 1000 })
+    const context = canvas.getContext('2d')!
+    for (let x = 0; x < 2000; x += 10)
+      for (let y = 0; y < 1000; y += 10) {
+        context.fillStyle = `hsl(${(h + x + y * 3) % 360} 70% ${30 + ((x * y) % 40)}%)`
+        context.fillRect(x, y, 10, 10)
+      }
+    return canvas.toDataURL('image/png').split(',')[1]!
+  }, hue)
+  return { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') }
+}
+const shown = (page: Page, name: string) =>
+  page.getByRole('img', { name }).first().evaluate((el: HTMLImageElement) => el.naturalWidth)
+
+test('a cover is previewed, uploaded, replaced and removed, and a failed upload keeps everything', async ({ page }) => {
+  const world = await mockCloud(page)
+  world.seed(ID1, { name: 'Pictured' })
+  await page.goto('./#/robots/' + ID1)
+  await page.getByRole('button', { name: 'Image' }).click()
+  await dialog(page).getByLabel('Choose an image').setInputFiles(await photo(page))
+  await expect(dialog(page).getByText(/Preview: 1600 × 800 pixels, \d+ KB/)).toBeVisible()
+  expect(world.pictures.size).toBe(0) // nothing is sent before Save
+  await dialog(page).getByRole('button', { name: 'Save image' }).click()
+  await expect(dialog(page).getByRole('img', { name: 'Cover of Pictured' })).toBeVisible()
+  expect(world.pictures.size).toBe(1)
+  const first = [...world.pictures.values()][0]!
+  expect(first.subarray(8, 12).toString()).toBe('WEBP')
+  expect(first.byteLength).toBeLessThanOrEqual(500 * 1024)
+
+  world.failUpload = true
+  await dialog(page).getByLabel('Replace image').setInputFiles(await photo(page, 120))
+  await dialog(page).getByRole('button', { name: 'Save image' }).click()
+  await expect(dialog(page).getByRole('alert')).toContainText('could not be stored')
+  await expect(dialog(page).getByRole('img', { name: 'Preview of the new cover' })).toBeVisible()
+  expect([...world.pictures.values()][0]!.equals(first)).toBe(true) // the old picture is still there
+  world.failUpload = false
+  await dialog(page).getByRole('button', { name: 'Save image' }).click()
+  await expect(dialog(page).getByRole('img', { name: 'Cover of Pictured' })).toBeVisible()
+  expect(world.pictures.size).toBe(1)
+  expect([...world.pictures.values()][0]!.equals(first)).toBe(false)
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  await dialog(page).getByRole('button', { name: 'Done' }).click()
+
+  // Shown on the overview and in the list, fetched through the API, and never written to this device.
+  await page.reload()
+  await expect.poll(() => shown(page, 'Cover of Pictured')).toBe(1600)
+  await page.getByRole('link', { name: '← Robots' }).click()
+  await expect(main(page).locator('li img')).toHaveCount(1)
+  expect(await page.evaluate(async () => (await caches.keys()).join())).not.toContain('image')
+
+  // A copy of the robot gets its own copy of the picture.
+  await page.getByRole('button', { name: 'Duplicate Pictured' }).click()
+  await expect(main(page).locator('li img')).toHaveCount(2)
+  expect(world.pictures.size).toBe(2)
+
+  // The cloud backup carries the pictures.
+  await page.getByRole('link', { name: 'Settings' }).first().click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup of My workshop' }).click()])
+  const backup = JSON.parse(readFileSync(await file.path(), 'utf8'))
+  expect(backup.data.images).toHaveLength(2)
+  expect(backup.data.robots.every((r: { coverImageId: string }) => backup.data.images.some((i: { id: string }) => i.id === r.coverImageId))).toBe(true)
+
+  await page.goto('./#/robots/' + ID1)
+  await page.getByRole('button', { name: 'Image' }).click()
+  await dialog(page).getByRole('button', { name: 'Remove image' }).click()
+  await dialog(page).getByRole('button', { name: 'Yes, remove it' }).click()
+  await expect(dialog(page).getByRole('img')).toHaveCount(0)
+  expect(world.pictures.size).toBe(1)
+})
+
+test('copying from this device carries the pictures, and a second run adds any that failed', async ({ page }) => {
+  const world = await mockCloud(page)
+  await page.goto('./')
+  await workspace(page).selectOption('device')
+  await create(page, 'Local with picture')
+  await page.getByRole('button', { name: 'Image' }).click()
+  await dialog(page).getByLabel('Choose an image').setInputFiles(await photo(page))
+  await dialog(page).getByRole('button', { name: 'Save image' }).click()
+  await expect(dialog(page).getByRole('img', { name: 'Cover of Local with picture' })).toBeVisible()
+  await dialog(page).getByRole('button', { name: 'Done' }).click()
+  await page.getByRole('link', { name: '← Robots' }).click()
+  await workspace(page).selectOption('cloud')
+
+  world.failUpload = true
+  await page.getByRole('button', { name: 'Copy projects from this device…' }).click()
+  await dialog(page).getByRole('button', { name: 'Copy 1' }).click()
+  await expect(dialog(page).getByRole('status')).toContainText('Copied 1 robot')
+  await expect(dialog(page).getByRole('alert')).toContainText('Local with picture: The picture could not be stored')
+  await dialog(page).getByRole('button', { name: 'Done' }).click()
+  expect(world.pictures.size).toBe(0)
+
+  world.failUpload = false
+  await page.getByRole('button', { name: 'Copy projects from this device…' }).click()
+  await dialog(page).getByRole('button', { name: 'Copy 1' }).click()
+  await expect(dialog(page).getByRole('status')).toContainText('Added 1 cover picture.')
+  expect(world.pictures.size).toBe(1)
+  expect(world.robots.size).toBe(1)
 })
 
 test('cloud screens have no accessibility problems and fit a phone', async ({ page }) => {

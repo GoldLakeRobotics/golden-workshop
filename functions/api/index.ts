@@ -2,6 +2,7 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import pg from 'pg'
 import { createApp } from './app.ts'
+import { s3Storage } from './storage.ts'
 
 function need(name: string): string {
   const value = process.env[name]
@@ -19,6 +20,10 @@ const databaseUrl = need('APP_DATABASE_URL').replace('sslmode=require', 'sslmode
 export default createApp({
   db: new pg.Pool({ connectionString: databaseUrl, max: 4 }),
   authBaseUrl: need('NEON_AUTH_BASE_URL'),
+  // Neon adds these to the function's environment once the branch has Object Storage.
+  storage: s3Storage({
+    endpoint: need('AWS_ENDPOINT_URL_S3'), region: need('AWS_REGION'), accessKeyId: need('AWS_ACCESS_KEY_ID'), secretAccessKey: need('AWS_SECRET_ACCESS_KEY'),
+  }),
   // Closed unless the owner deliberately deploys with REGISTRATION_OPEN=true (beta).
   registrationOpen: process.env.REGISTRATION_OPEN === 'true',
   origins: need('APP_ORIGINS').split(',').map((o) => o.trim()).filter(Boolean),

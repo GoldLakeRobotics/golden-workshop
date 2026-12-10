@@ -36,6 +36,7 @@ const MESSAGES: Record<string, string> = {
   NOT_FOUND: 'That no longer exists. Refresh and try again.',
   INVALID: 'That could not be saved because something in it is not valid.',
   TOO_LARGE: 'That is too large to save.',
+  STORAGE: 'The picture could not be stored. Try again.',
 }
 
 const STATUS_FALLBACK: Record<number, string> = { 401: MESSAGES.INVALID_EMAIL_OR_PASSWORD!, 429: MESSAGES.RATE_LIMITED! }
@@ -44,7 +45,7 @@ export function toAccountError(status: number, body: unknown): AccountError {
   const data = (body && typeof body === 'object' ? body : {}) as { code?: unknown; error?: unknown; message?: unknown }
   const code = typeof data.code === 'string' ? data.code : 'ERROR'
   // Messages from our own API for refusals (a limit, a rule) are already written for people; others come from the table.
-  const ours = code === 'REFUSED' || code === 'LIMIT' || code === 'VERSION_CONFLICT'
+  const ours = code === 'REFUSED' || code === 'LIMIT' || code === 'VERSION_CONFLICT' || code === 'STORAGE'
   const message = (ours && typeof data.error === 'string' && data.error) || MESSAGES[code] || STATUS_FALLBACK[status] || 'Something went wrong. Try again.'
   return new AccountError(code, message, body)
 }
