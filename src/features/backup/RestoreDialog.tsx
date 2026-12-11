@@ -27,7 +27,7 @@ export function RestoreDialog({ file, fromDisk, onThemeChange, onClose, onRestor
   const [noSafetyCopy, setNoSafetyCopy] = useState(false)
   const [busy, setBusy] = useState(false)
   const { run, alert } = useAction()
-  const { robots, images, settings } = file.data
+  const { robots, images, settings, bomItems } = file.data
 
   const restore = async (skipSafetyCopy: boolean) => {
     setBusy(true)
@@ -66,6 +66,11 @@ export function RestoreDialog({ file, fromDisk, onThemeChange, onClose, onRestor
             </li>
           ))}
         </ul>
+      )}
+      {bomItems.length > 0 && (
+        <p role="note" className="my-2">
+          The file also has {count(bomItems.length, 'BOM line')}. This device cannot hold BOM lines, so they will not be restored. Add the file to My workshop instead to keep them.
+        </p>
       )}
       <p className="mt-2 font-semibold">
         This replaces everything here: {count(current ?? 0, 'robot')} (including archived and Trash), their notes and images,

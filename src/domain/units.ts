@@ -37,3 +37,15 @@ export function parseAmount(text: string): number | null | undefined {
   const value = Number(trimmed)
   return Number.isFinite(value) ? value : undefined
 }
+
+/** A mass typed with or without a unit ("12 oz", "0.3lb", "250"). Returns kilograms; empty is null, invalid is undefined. */
+export function parseMass(text: string, defaultUnit: MassUnit): number | null | undefined {
+  const trimmed = text.trim()
+  if (trimmed === '') return null
+  const match = /^(\d+(?:\.\d*)?|\.\d+)\s*([a-z]*)$/i.exec(trimmed)
+  if (!match) return undefined
+  const unit = (match[2] ? match[2].toLowerCase() : defaultUnit) as MassUnit
+  if (!MASS_UNITS.includes(unit)) return undefined
+  const kg = toBase(Number(match[1]), unit)
+  return Number.isFinite(kg) ? kg : undefined
+}

@@ -24,7 +24,7 @@ export function exportWorkspace(theme: Theme, db: WorkshopDb = appDb): Promise<B
   return db.transaction('r', db.robots, db.settings, db.images, async () => {
     const robots = await db.robots.toArray()
     const settings = stripSettings(await db.settings.get('app')) as BackupFile['data']['settings']
-    return envelope({ robots, settings, theme, images: await imagesFor(db, robots) })
+    return envelope({ robots, settings, theme, images: await imagesFor(db, robots), bomItems: [] })
   })
 }
 
@@ -64,6 +64,7 @@ export async function snapshotToBackup(snapshot: Snapshot, currentTheme: Theme, 
       settings: snapshot.settings as BackupFile['data']['settings'],
       theme: snapshot.theme ?? currentTheme,
       images: await imagesFor(db, robots),
+      bomItems: [],
     },
     snapshot.createdAt,
   )

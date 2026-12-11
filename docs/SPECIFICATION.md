@@ -1,8 +1,8 @@
 # Golden Workshop: Specification
 
-Version 3.8, 2026-12-09. Milestones 1.5 (database foundation), 1.6 (accounts, section 30), 1.7 (cloud workspace, section 31) and 1.8 (cover images, section 32) done. **Simplified by the owner on 2026-12-09: signed-in users work cloud-first, with Neon as the only copy of their projects; no offline editing or synchronization of cloud projects (decision O18, sections 2, 23, 24 and the roadmap).** The GitHub Pages site is retired; `https://workshop.goldlakerobotics.com` is the permanent address.
+Version 3.10, 2026-12-11. Milestones 1.5 (database foundation), 1.6 (accounts, section 30), 1.7 (cloud workspace, section 31), 1.8 (cover images, section 32) and 1.9 (BOM, section 33) done. **Simplified by the owner on 2026-12-09: signed-in users work cloud-first, with Neon as the only copy of their projects; no offline editing or synchronization of cloud projects (decision O18, sections 2, 23, 24 and the roadmap).** **Reprioritised by the owner on 2026-12-11 (decision O19): the BOM with weight and cost totals comes first, then the calculators; the component library, purchasing, inventory and advanced revision management are deferred (sections 5, 6, 8, 9, 15, 21).** The GitHub Pages site is retired; `https://workshop.goldlakerobotics.com` is the permanent address.
 
-Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions · 20 Cloud platform · 21 Cloud data model · 22 Accounts and authorization · 23 Cloud workspaces: saving and connection · 24 Copying device projects to the cloud · 25 Object storage · 26 Security and testing · 27 Cost and usage limits · 28 Neon setup · 29 Database foundation as built · 30 Accounts as built · 31 Cloud workspace as built
+Contents: 1 Product · 2 Architecture · 3 Interface · 4 Data rules · 5 Data model · 6 BOM · 7 Weight · 8 Cost · 9 Library · 10 Calculators · 11 Robot projects · 12 Inventory · 13 Files and import · 14 Durability, offline, privacy · 15 Roadmap · 16 Acceptance criteria and testing · 17 Resolved conflicts · 18 Licensing · 19 Decisions · 20 Cloud platform · 21 Cloud data model · 22 Accounts and authorization · 23 Cloud workspaces: saving and connection · 24 Copying device projects to the cloud · 25 Object storage · 26 Security and testing · 27 Cost and usage limits · 28 Neon setup · 29 Database foundation as built · 30 Accounts as built · 31 Cloud workspace as built · 32 Cover images as built · 33 BOM as built
 
 ---
 
@@ -37,7 +37,7 @@ It **replaces Golden Calculator**, reusing calculation logic and tests where the
 | Server code | One Neon Function `api`: sign-in forwarding, data, images, administration, account deletion |
 | Files | Neon Object Storage, one private bucket: cover images from 1.8, attachments later (section 25) |
 | Validation | Zod at every boundary: import, server responses, library data, migration output. Database constraints repeat the essential rules |
-| Tables, CSV, charts | TanStack Table, Papa Parse; Recharts when first needed, loaded lazily |
+| Tables, CSV, charts | The BOM is a plain table. TanStack Table when a table needs sorting or filtering (the library), Papa Parse for CSV (1.12), Recharts when first needed, loaded lazily |
 | App shell | Vite PWA: the app loads offline and the device workspace works; prompt-to-update, never a silent reload. Cloud workspaces need a connection |
 | Tests | Vitest, Playwright, database policy tests |
 | State | Dexie live queries (device workspace), a small cloud store of fetched records with save status (cloud workspace), component state; no global state library |
@@ -89,7 +89,7 @@ Browser (static app from Cloudflare)
 |---|---|---|---|
 | `/` | Robots (home) | List with weight status, create, duplicate, archive, import, Trash, backup reminder | 1 |
 | `/robots/:id` | Workspace | Tabs: Overview, BOM, Weight & Cost, Calculations (2), Notes, Revisions (see 11) | 1 |
-| `/parts`, `/parts/:id` | Parts | One library, official and own, search, filters, detail, "used in" | 1 |
+| `/parts`, `/parts/:id` | Parts | One library, official and own, search, filters, detail, "used in" | Deferred (milestone 1.11) |
 | `/calculators/...` | Calculators | Drivetrain, Mechanism, Battery, Material weight, Manufacturing cost | 2 |
 | `/inventory` | Inventory | Stock and shopping lists | 3 |
 | `/account` | Account | Register, sign in and out, connection status, copy device projects to the cloud, delete account | 1 |
@@ -117,9 +117,9 @@ All records have `id`, `createdAt`, `updatedAt`.
 | Table | Key fields | Phase |
 |---|---|---|
 | `robots` | name, description, coverImageId, weightClassId, weightLimitKg, budget, status (concept, design, building, ready, retired), cadUrl, notes, measuredMassKg, measuredOn, reserves[], archivedAt, deletedAt | 1 |
-| `bomItems` | see below; indexed by robotId, parentId, componentRef.id | 1 |
-| `components` | user components only; shared shape (section 9), derivedFrom, deletedAt | 1 |
-| `purchases` | robotId?, componentRef?, supplier, packsBought, unitsPerPack, amountPaid, shipping, tax, currency, date, notes, allocations[] {bomItemId, units} | 1 |
+| `bomItems` | see below; indexed by robotId, parentId | 1 (milestone 1.9; cloud workspace only) |
+| `components` | user components only; shared shape (section 9), derivedFrom, deletedAt | Deferred (library, 1.11) |
+| `purchases` | robotId?, componentRef?, supplier, packsBought, unitsPerPack, amountPaid, shipping, tax, currency, date, notes, allocations[] {bomItemId, units} | Deferred (Phase 3, with inventory) |
 | `revisions` | robotId, label, note, schemaVersion, frozen data (see 11) | 1 |
 | `images` | resized cover image blob | 1 |
 | `settings` | unit preferences, base currency, manual rates, theme, own weight class presets, lastBackupAt | 1 |
@@ -128,24 +128,26 @@ All records have `id`, `createdAt`, `updatedAt`.
 | `presets` | kind (printer, machine, supplier, material price), name, values | 2 |
 | `inventory` | see section 12 | 3 |
 
-This table describes the records on the device. Section 21 gives their cloud form. Weight class presets stay bundled; official components and materials are held in Neon and cached on the device.
+This table describes the records. Section 21 gives their cloud form. From milestone 1.9 the BOM (and later revisions and calculations) exists only in the cloud workspace; the device workspace is unchanged. Weight class presets stay bundled. Official components, when the library is built, are held in Neon and fetched when needed (section 9); they are not cached on the device.
 
-**`bomItems` fields**
+**`bomItems` fields (milestone 1.9).** Only `name` is required; every other field is optional.
 
 | Group | Fields |
 |---|---|
-| Tree | robotId, parentId, sortOrder, kind (assembly, cots, custom) |
-| Identity | name, partNumber, category, componentRef {source, id}, snapshot |
-| Quantity | quantity, spareQuantity, optional, included, altGroupId, selected |
+| Tree | robotId, parentId, position, kind (assembly, cots, custom) |
+| Identity | name, partNumber, manufacturer, category (free text, with suggestions), componentRef |
+| Quantity | quantity, spareQuantity, optional, included |
 | Mass (per unit) | estimatedMassKg, measuredMassKg |
-| Cost | estimatedUnitCost or {packPrice, unitsPerPack}, linePaidTotal, supplier, productUrl |
-| Manufacturing | materialRef, method, costBreakdown (from calculator) |
-| Status | status, alreadyOwnedQty (units on hand that are not from a purchase record) |
-| References | cadUrl, drawingUrl, notes, attributes[] {name, type, value, unit} |
+| Cost | price {minor, currency} with unitsPerPack (unit cost = price ÷ units), paid {minor, currency} (a batch total) |
+| Sourcing | supplier, productUrl |
+| Manufacturing | material, method (text, with suggestions) |
+| References | cadUrl, notes, attributes[] {name, type, value, unit} |
+
+Every field a library part would supply (name, part number, manufacturer, mass, price, links, attributes) is stored on the line itself, so a later library link is a copy of values plus `componentRef {source, id}` (rule 4.5). `componentRef` stays empty until the library exists (milestone 1.11) and is in the record now so that the library needs no change of file format. Nothing requires it. **Deferred with the features that need them:** status, alternative groups, `alreadyOwnedQty`, drawing URL, material references and cost breakdowns (the manufacturing calculator).
 
 ## 6. Bill of materials (the central feature)
 
-**Editing:** hierarchical tree with nested assemblies; inline editing; add from library, add custom, quick-add by name only; reorder and re-parent by drag and by keyboard; copy or duplicate a subtree within or between robots (copies are independent); "save to library" from any line.
+**Editing (1.9):** a hierarchical tree of lines and nested assemblies in the BOM tab of a cloud robot, nested at most 10 levels. Every value is typed by hand and edited in place. A line needs only a name: typing a name in the add row and pressing Enter creates it and leaves the row ready for the next. Sub-lines are added from a line; lines move up, down, in and out by buttons and keyboard; a line or subtree is duplicated (independent copy, new ids) or deleted, and a deletion or edit can be undone (the last 30 changes in this session; deleting a line that has sub-lines asks first). Masses accept a unit as typed ("12 oz"). On a phone, rows are condensed and open an edit sheet. **Saving** follows section 23: each edit is saved when committed with the line's version, requests for one line go in order, a clash offers Use the latest or Save mine over it, unsaved input stays on screen and the row is marked until it is saved, and editing is disabled while disconnected. **Later:** add from the component library and "save to library" (1.11), copying between robots, drag and drop.
 
 **Quantities** for a line *n* with parent *p*:
 - Installed `I(n) = quantity(n) × I(p)`; root parent = 1.
@@ -154,15 +156,17 @@ This table describes the records on the device. Section 21 gives their cloud for
 
 **Optional** lines have an `included` switch (default off). Excluded lines and their children count toward nothing. A view toggle shows totals "with all optional items".
 
-**Alternatives:** sibling lines can form an alternative group with exactly one selected. Unselected ones and their children count toward nothing. A compare popover shows the mass and cost difference.
+**Alternatives** (deferred until after the calculators): sibling lines can form an alternative group with exactly one selected. Unselected ones and their children count toward nothing. A compare popover shows the mass and cost difference.
 
-**Status** (one field): `to source`, `to make`, `ordered`, `in progress`, `received / made`, `installed`. Overview progress is the share of installed units at each status. Multi-step process tracking is Phase 3.
+**Status** (deferred with purchasing, Phase 3): one field: `to source`, `to make`, `ordered`, `in progress`, `received / made`, `installed`. Overview progress is the share of installed units at each status. Multi-step process tracking is Phase 3.
 
-**Other rules:** moving a line under its own descendant is rejected. Custom parts need only a name. URLs accept `http(s)` only.
+**Other rules:** moving a line under its own descendant is rejected. Every line needs only a name. URLs accept `http(s)` only.
 
-**CSV:** column mapping and preview before writing; `level` column for hierarchy; explicit units and currency; columns for spares, optional, alternative group, status, URLs, material, method, notes, and `attr:<name>` for custom attributes. Errors are listed by row. Import creates new lines under a chosen parent and never overwrites. Export neutralises cells beginning `= + - @`. CSV is lossy and is not a backup.
+**CSV** (milestone 1.12): column mapping and preview before writing; `level` column for hierarchy; explicit units and currency; columns for spares, optional, alternative group, status, URLs, material, method, notes, and `attr:<name>` for custom attributes. Errors are listed by row. Import creates new lines under a chosen parent and never overwrites. Export neutralises cells beginning `= + - @`. CSV is lossy and is not a backup.
 
 ## 7. Weight
+
+**Milestones.** 1.9 shows, in the BOM footer and on the Overview: estimated robot weight, current best weight, the limit, the remaining allowance and the lines without a mass. Reserves, the measured robot weight, unaccounted weight and the breakdowns arrive in 1.10; until then budgeted weight equals current best weight.
 
 **Per line:** effective unit mass = measured if present, else estimated, else the snapshot value. Both measured and estimated are kept.
 
@@ -188,6 +192,22 @@ Reserves cover items **not** listed in the BOM; the UI says so to prevent double
 
 ## 8. Cost
 
+**Milestone 1.9: no purchase records.** A line has a price and, once bought, the amount paid.
+
+| Figure | Definition |
+|---|---|
+| Unit cost | price ÷ unitsPerPack (unitsPerPack defaults to 1); unknown if there is no price |
+| Estimated cost | Σ unit cost × required units (installed + spare) of counted lines; installed value and spare value are the same sum over installed and over spare units |
+| Spent | Σ `paid` of counted lines (a batch total, never multiplied) |
+| Expected total | per counted line, the amount paid if known, otherwise the estimate: the best figure for what the robot costs, as current best weight is for mass |
+| Budget remaining | budget − expected total |
+
+- **Assembly rule, separately for each figure.** A price or paid amount entered on an assembly replaces everything below it for that figure; otherwise the figure is the sum over its children. For the expected total a node uses its own paid amount, else its own estimate if it has a price, else the sum of its children's expected totals. Replaced lines are marked "included in assembly".
+- **Bulk packs:** 100 screws at $5 give a unit cost of $0.05; 4 screws carry $0.20 of installed value; entering $5 as paid records what was spent.
+- **Missing values:** a counted line with no price is missing from the estimate; a line with neither price nor paid is missing from the expected total. Totals are incomplete by rule 4.10 and say how many lines are missing. Totals are kept per currency (rule 4.4) and rounded only at the end; manual exchange rates, breakdowns by category and assembly, and the manufacturing share arrive in 1.10.
+
+**Purchasing (deferred to Phase 3, with inventory).** When purchase records are built, actual expenditure is the sum of the purchase records plus `paid` on lines with no allocation, and the figures below apply, replacing the expected total for lines with allocations.
+
 | Figure | Definition |
 |---|---|
 | Installed value | Σ unit cost × installed units |
@@ -206,6 +226,8 @@ Reserves cover items **not** listed in the BOM; the UI says so to prevent double
 - Unknown prices are listed and totals marked incomplete (rule 4.10). Prices show their date.
 
 ## 9. Component library
+
+**Deferred by the owner on 2026-12-11; now milestone 1.11 (it was 1.9).** Until then BOM lines and calculators use values typed by hand, and no library tables, routes or pages exist. The design is kept in [PLAN-1.9.md](PLAN-1.9.md). Nothing may depend on it: a BOM line holds all of its own values (section 5) and may later point at a library part.
 
 One library used by BOMs and calculators, with two sources shown together: **official** (held in Neon, publicly readable, writable only by administrators, fetched when needed) and **mine** (private to the workspace, editable, exportable). "Copy and modify" turns an official entry into one of mine.
 
@@ -247,6 +269,7 @@ Any component may have custom attributes, so nothing is forced into a category. 
 ### 10.1 Common behaviour
 
 - **Standalone or linked.** Linked calculations belong to a robot.
+- **Typed first (O19).** Initially every input is typed by hand; links to robot values, BOM lines and other calculations are added as each calculator needs them, and links to library components come with the library (1.11).
 - Each input is either typed or **linked** to: a BOM line, a library component, a robot value (weight, limit) or another calculation (battery voltage and capacity). The source is shown beside the field, with one click to unlink.
 - BOM and robot links follow their source, since only the user changes those. A direct library link takes a snapshot.
 - If a link's source is deleted, keep the last value and warn.
@@ -345,9 +368,9 @@ Replaced rather than ported: weight budget (the BOM), motor RPM page (inside dri
 
 | Tab | Does | Does not |
 |---|---|---|
-| Overview | Read-only headlines with links: best weight against limit, spend against budget, outstanding parts, status progress, missing-data warnings | Edit, or show breakdowns |
+| Overview | Read-only headlines with links: best weight against limit, expected cost against budget, missing-data warnings (1.9); outstanding parts and status progress arrive with purchasing | Edit, or show breakdowns |
 | BOM | The only place lines are edited; per-line values and a totals footer | Charts or robot-level settings |
-| Weight & Cost | Robot-level inputs (limit, reserves, measured weight, budget, purchases and allocations) and breakdowns; selecting a line opens it in the BOM | Edit BOM lines |
+| Weight & Cost (1.10) | Robot-level inputs (limit, reserves, measured weight, budget; purchases and allocations later) and breakdowns; selecting a line opens it in the BOM | Edit BOM lines |
 
 Name, description, image and status are edited from the workspace header. All tabs use the same roll-up code.
 
@@ -361,7 +384,7 @@ Name, description, image and status are edited from the workspace header. All ta
 
 - Stock records per component and location with quantities by state: available, allocated (to a robot), installed (on a robot), damaged, spare (held for a robot), on order.
 - Shopping list: outstanding BOM units across chosen robots, minus available stock, pooled by component, rounded to packs, grouped by supplier, exportable as CSV.
-- Phase 1 already provides per-robot outstanding parts from BOM and purchase data. The Phase 3 migration must convert `alreadyOwnedQty` and allocations without double counting.
+- Purchase records, allocations and `alreadyOwnedQty` are built here, with inventory (deferred 2026-12-11). Until then a line records only what was paid (section 8); the migration must convert those amounts without double counting.
 
 ## 13. Files, import and export
 
@@ -385,6 +408,8 @@ Envelope: `{ format, formatVersion, appVersion, exportedAt, data }`, UTF-8 JSON,
 **Backup files** are limited to 256 MB; images to 1.5 MB each. Unknown fields are rejected rather than silently dropped.
 
 **Restore** replaces the whole workspace (data, settings, theme and images), after offering a download and taking a snapshot. This applies to the device workspace. A cloud workspace is never replaced by a restore: a backup is restored **into a new cloud workspace** (section 24), so one person cannot erase a shared one. Safety copies can be restored or downloaded from Settings. Merging uses `.grobot` and `.gparts`. Validate content rather than relying on the file picker's extension filter (iOS may block unknown extensions).
+
+**BOM lines** (milestone 1.9) are in the file from format version 2, for cloud workspaces. Restoring such a file on This device restores the robots and says how many BOM lines it cannot hold; adding it to the cloud workspace adds the lines of the robots that are added (robots already there are skipped with their lines). Older files still open.
 
 ## 14. Durability, offline and privacy
 
@@ -416,24 +441,26 @@ Each milestone runs, deploys and needs approval before the next. 1.1–1.3 are c
 | 1.6 | Accounts: register, verify, sign in and out, password reset, approval gate, per-account device storage, account deletion (**done** 2026-12-09, section 30) | E1–E4 |
 | 1.7 | **Cloud workspace and robots** (section 23): robots and settings stored in Neon with automatic saving, version checks, save and connection indicators, switching between This device and the cloud workspace, explicit copy of device projects (section 24), backup export and import for the cloud workspace | E5–E9 |
 | 1.8 | Cover images in the cloud, in Neon Object Storage: WebP, at most 500 KB and 1600 × 1600, resized in the browser, 50 MB per workspace (section 25) | E10 |
-| 1.9 | Component library: official from Neon (no offline cache), own components in the cloud workspace | B1, B7 |
-| 1.10 | Hierarchical BOM saved per line in the cloud | B3–B5, B11 |
-| 1.11 | Weight, then cost, purchases, manual exchange rates, overview | |
+| 1.9 | **BOM with weight and cost totals** (cloud workspace): hierarchical lines typed by hand, inline editing, quantities and spares, estimated and measured mass, price and amount paid, optional lines, duplicate, delete with undo, totals in the BOM footer and on the Overview, BOM in cloud backups, copies and robot duplicates (sections 5, 6, 7, 8) | B2, B3–B6, B10–B13, B16 for these features |
+| 1.10 | **Weight & Cost tab**: reserves, measured robot weight and margin, unaccounted weight, breakdowns by assembly and category, manual exchange rates, missing-value lists | B3 and B16 complete |
 
-Phase 2 (engineering tools) follows 1.11 directly. The remaining Phase 1 work is needed before a public launch, not before the calculators, and the owner chooses when to schedule it:
+Phase 2 (engineering tools) follows 1.10 directly. The remaining Phase 1 work (the library, files and revisions, hardening) is needed before a public launch, not before the calculators, and the owner chooses when to schedule it:
 
 | # | Milestone | Done when |
 |---|---|---|
+| 1.11 | Component library (**deferred 2026-12-11**; plan in [PLAN-1.9.md](PLAN-1.9.md)): official parts from Neon, own parts, a picker and links from BOM lines and calculators | B1, B7 |
 | 1.12 | `.grobot`, CSV, basic revisions (version history and restore, the main protection against autosaved mistakes) | |
 | 1.13 | Hardening, mobile, privacy and terms pages, production email, release | All A, B, E |
 
 New tables, their policies and policy tests ship with the milestone that introduces the feature. Nothing is created ahead of need. `.gparts` (library sharing files) is deferred with `.grobot`.
 
 ### Phase 2: engineering tools
-Calculation framework and linking → drivetrain → battery and electrical → rotary mechanism → material weight → manufacturing cost and presets.
+In this order, each with typed inputs first (section 10.1): 2.1 drivetrain, with the calculation framework (saved per robot, formulas and assumptions shown); 2.2 rotary mechanism and lifter; 2.3 battery and electrical; 2.4 material weight; 2.5 manufacturing cost and presets.
 
 ### Phase 3: workshop management
-Workspace sharing (invitations, roles), revision comparison, inventory, shopping lists, fuller manufacturing tracking.
+Workspace sharing (invitations, roles), revision comparison, inventory, purchase records and allocations, line status, alternatives, shopping lists, fuller manufacturing tracking.
+
+**Deferred on 2026-12-11, to be revisited after the calculators:** the component library (1.11), purchasing and inventory, advanced revision management.
 
 ### Phase 4: evaluate
 Publishing designs, community component submissions with approval, attachments, competition and maintenance items, extra calculators. Only if they prove useful.
@@ -457,6 +484,8 @@ Publishing designs, community component submissions with approval, attachments, 
 - A13. Both themes pass AA contrast; the BOM is usable by keyboard.
 
 ### Library, BOM, weight, cost (Phase 1)
+*Milestone map (2026-12-11).* **1.9:** B2 (for BOM lines in files), B3 (hierarchy, spares, optional lines, assembly override, two currencies, missing values), B4, B5, B6 (price per pack and amount paid), B10 (duplicating a robot copies its BOM), B11, B12, B13, B16. **1.10:** B3 and B16 with reserves and the measured robot weight. **1.11 (library):** B1, B7. **1.12:** B8, B9, B15, B17. **Purchasing (Phase 3):** B14.
+
 - B1. CI rejects duplicate IDs, schema errors and missing sources.
 - B2. Duplicate IDs in an imported file are rejected and listed.
 - B3. A fixture tree with nesting, spare assemblies, optional and alternative branches, an override, reserves, two currencies and missing values gives hand-checked weight and cost totals.
@@ -518,6 +547,8 @@ Publishing designs, community component submissions with approval, attachments, 
 | Shared github.io origin | Own subdomain (O9) |
 | Local-first vs authoritative cloud | Cloud-first for signed-in users (O18): Neon is the only copy, saved on every change; the device workspace stays local; no sync |
 | Free, no running costs vs hosted service | Free plan with quotas; service can pause when allowances run out |
+| Library before BOM vs a BOM that is useful at once | BOM and totals first. Lines carry their own values and may later reference the library (O19) |
+| Purchases and allocations vs a simple cost total | One `paid` amount per line now; purchase records with inventory later (O19) |
 
 ## 18. Licensing
 
@@ -537,13 +568,15 @@ Publishing designs, community component submissions with approval, attachments, 
 
 | # | Item | Default | Needed by |
 |---|---|---|---|
-| O3 | Seed library contents | Section 9 list, verified entries only | 1.9 |
+| O3 | Seed library contents | Section 9 list, verified entries only | 1.11 |
 | O4 | Is there Golden Calculator data to carry over? | No importer | 1.13 |
 | O5 | Rotary current: efficiency-corrected or spreadsheet-matching | Corrected | Phase 2 |
 | O6 | Include the matched-wheel "Alex Drive" tool | No; consider later as an advanced drivetrain section | Phase 2 |
 | O7 | Underlying JVN formulas | Use 10.2; revise if the spreadsheet file is supplied | Phase 2 |
 
 **Resolved (2026-12-09), O18:** signed-in users work cloud-first with Neon authoritative; no offline editing or synchronization of cloud projects in the first release; the device workspace and backups stay. Consequences: no outbox, cursors, tombstones, conflict store or offline library cache; Object Storage is retained for cover images from 1.8 and future attachments (owner, 2026-12-09), with no attachment feature built before it is scheduled; `.grobot`, CSV and revisions move behind the calculators.
+
+**Resolved (2026-12-11), O19:** reprioritised. The BOM with weight and cost totals (1.9) and the Weight & Cost tab (1.10) come first; then the calculators in the order drivetrain, rotary mechanism and lifter, battery and electrical, material weight, manufacturing cost. The component library (now 1.11), purchasing, inventory and advanced revision management are revisited afterwards. Consequences: BOM lines are typed by hand and hold their own values (`componentRef` stays empty); calculators take typed specifications; the tables `official_components`, `components`, `library_meta`, `app_admins`, `purchases` and `allocations` are not created until their milestones; the BOM exists only in the cloud workspace.
 
 **Resolved (2026-12-05):** Neon is the only backend provider, starting on the Free plan; Dexie stays for the device workspace; the frontend moved from GitHub Pages to Cloudflare static hosting on 2026-12-09.
 
@@ -631,17 +664,17 @@ Global: official_components, materials, library_meta, app_admins
 | `workspace_settings` | currency, weight_classes jsonb, manual_rates jsonb, version, seq | | 1.5 |
 | `robots` | columns matching the `robots` record; weight_limit_kg, budget_minor and budget_currency, cover_image_id, archived_at, deleted_at | Same limits as the Zod schema, as `CHECK`s | 1.5 |
 | `images` | sha256, content_type, byte_size, width, height, object_key | Rows written only by the Function | 1.8 |
-| `official_components` | id (`gl:` text), category, manufacturer, name, part_number, mass_kg, price, specs jsonb, source jsonb, revision, status | Public read; administrator write | 1.9 |
-| `materials`, `library_meta`, `app_admins` | library version; administrator user IDs | `app_admins` is changed only by SQL | 1.9 |
-| `components` | shared shape of section 9, derived_from, deleted_at | Workspace members only | 1.9 |
-| `bom_items` | fields of section 5; robot_id, parent_id, snapshot jsonb, attributes jsonb | Parent in the same robot, no cycles (trigger) | 1.10 |
-| `purchases`, `allocations` | section 8 | Allocation limit enforced by trigger | 1.11 |
+| `official_components` | id (`gl:` text), category, manufacturer, name, part_number, mass_kg, price, specs jsonb, source jsonb, revision, status | Public read; administrator write | Later (library, 1.11) |
+| `materials`, `library_meta`, `app_admins` | library version; administrator user IDs | `app_admins` is changed only by SQL | Later (library, 1.11) |
+| `components` | shared shape of section 9, derived_from, deleted_at | Workspace members only | Later (library, 1.11) |
+| `bom_items` | fields of section 5; robot_id, parent_id, position, attributes jsonb | Parent in the same robot, no cycles, depth 10, 2,000 lines per robot (triggers); deleting a line deletes its sub-lines; deleting a robot deletes its lines | 1.9 |
+| `purchases`, `allocations` | section 8 | Allocation limit enforced by trigger | Phase 3 |
 | `revisions` | robot_id, label, note, schema_version, data jsonb | Insert and delete only; size capped | 1.12 |
 | `calculations`, `presets` | section 5 | | Phase 2 |
 | `stock`, `invitations` | section 12; email, role, token hash, expiry | | Phase 3 |
 | `publications` | read-only copy of a chosen robot, licence | Private data is never made public in place | Phase 4 |
 
-Foreign keys include `workspace_id`, so no row can point into another workspace. Units, money, snapshots and totals follow section 4 unchanged: numbers are SI, money is integer minor units, derived values are not stored. BOM snapshots are copies inside `bom_items`; no database rule or trigger updates them from the library.
+Foreign keys include `workspace_id`, so no row can point into another workspace. Units, money, snapshots and totals follow section 4 unchanged: numbers are SI, money is integer minor units, derived values are not stored. A BOM line holds its own values. When the library exists, adding a part copies its values into the line, and no database rule or trigger updates them from the library afterwards.
 
 ## 22. Accounts and authorization
 
@@ -776,7 +809,8 @@ Existing A, B, C and D criteria and `.gworkshop` tests remain.
 | Workspaces owned per user | 3 |
 | Robots per workspace | 100 |
 | BOM lines per robot | 2,000 |
-| Own components per workspace | 2,000 |
+| BOM nesting depth | 10 levels |
+| Own components per workspace (library, later) | 2,000 |
 | Revisions per robot | 30, at most 1 MB each |
 | Images per workspace | 50 MB, 500 KB each, WebP |
 | Robots per copy or backup import | 100 (the workspace limit) |
@@ -844,3 +878,13 @@ Roles, tables, policies, functions and storage credentials are created by migrat
 - **Backups and copies.** The cloud backup includes the pictures; one that no longer exists is left out and reported. Copying from this device or a backup file uploads pictures after the robots, adds them to robots already copied that have none, and lists any that failed.
 - **Environments.** Bucket `workspace-files` (private) and migration 0004 on development and production; production registration stays closed.
 
+## 33. BOM as built (milestone 1.9)
+
+- **Database.** Migration `0005_bom.sql`: `bom_items` (section 5), RLS enabled and forced, readable by every member and writable by owners and editors with an active account, with column-level grants (never `version`, `seq`, timestamps, author, workspace or robot). A line belongs to one robot and its parent to the same robot (composite foreign keys); deleting a line, or a robot, deletes everything below it. A trigger refuses, with a clear message: more than 2,000 lines on a robot (taken under a lock on the robot, override `bom_lines_per_robot` in the workspace's `limits`), a line inside itself or its own sub-lines, nesting deeper than 10 levels (also by moving a branch), and any change to the lines of a robot in Trash. `app.default_limit` knows the new quota.
+- **API** (`functions/api/bom.ts`): `GET /v1/workspaces/:id/robots/:rid/bom` (a robot's lines in order); `POST` (≤ 500 lines, parents first, all or nothing, a repeat of an id returns the stored line); `PATCH …/bom/:lid {version, changes}` and `PATCH …/bom {items ≤ 100}` in one transaction; `DELETE …/bom/:lid?version=`; `GET /v1/workspaces/:id/bom?after=` (the workspace's lines, 1,000 a page, for backups). Bodies are strict and use the same schema as the app (`src/domain/bom.ts`). A stale version answers `409 VERSION_CONFLICT` with the current line; a rule (cycle, depth, Trash) answers `409 REFUSED`/`LIMIT`; a robot the caller cannot see answers `404`.
+- **Rules** (`src/domain/bom.ts`, pure and tested by hand-worked cases): the line schema, the tree (depth, cycles, copies, positions) and `rollUp` for sections 7 and 8; `src/features/bom/totals.ts` words the headline figures (over, left, at least, at most).
+- **Store** (`src/cloud/bom.ts`): joins the workspace store for the connection, session, unsaved count, retry and sign-out. A change shows at once and is sent in the background, one robot at a time and in order, with the version the person saw; edits typed while a save is in flight go next; several moves are sent in one transaction; a clash marks the line with Use the latest / Save mine instead; a refusal or failure keeps the line, says why and offers Try again; a failed deletion puts the lines back with a notice. Creates are repeat-safe. Undo is kept in memory per robot (last 30).
+- **Screens** (`src/features/bom`): the BOM tab (`/robots/:id/bom`) with the compact table, the selected-line toolbar (add sub-line, duplicate, move, indent, outdent, delete, undo, collapse all, count all optional lines), the details dialog (also the phone edit sheet), the totals panel, and "From the BOM" headlines on the Overview. Cells commit on leaving or Enter; Enter and the up and down arrows move between rows; Escape restores; Alt+Shift+arrows move or indent; Ctrl+Z undoes (except while typing in a changed cell). On This device the tab explains that the BOM belongs to My workshop.
+- **Backups and copies.** Backup format version 2 adds `bomItems`; version 1 files still open. The cloud backup pages through every line; device backups write an empty list. A file with lines that point at nothing, repeat, loop or nest too deep is refused with a message. Restoring on This device warns before, and says after, how many lines it cannot hold. Adding a file to the cloud adds the lines of the robots that were added; if the lines fail after the robots were copied, the person is told and must move those robots to Trash, delete them and add the file again. Duplicating a cloud robot copies its lines with new ids.
+- **Deviations from the plan.** Row actions are a toolbar on the selected line, not a menu on each row. Only the line's own estimate is typed in the table; a price per pack and the amount paid per currency are typed with a currency code (`12.50 EUR`) or in the details. A line with sub-lines becomes an assembly when the first sub-line is added.
+- **Environments.** Migration 0005 and the function are applied to development and production; production registration stays closed. The 500-line check runs in the browser tests (an edit shows within 200 ms).

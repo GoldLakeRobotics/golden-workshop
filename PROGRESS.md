@@ -10,10 +10,12 @@
 - **1.6 Accounts** (2026-12-09, approved): sign-in forwarder, registration gate, approval, account page and status, per-account device data, deletion with the queue and its scheduled job; production verified (2026-12-09): `api.goldlakerobotics.com` live, owner account registered and approved, password reset, session persistence, and a real account deletion through the queue; registration closed. Spec 3.5 section 30.
 - **1.4b Hosting and sign-in gate** (2026-12-09): `workshop.goldlakerobotics.com` on Cloudflare (static, deployed by Actions); sign-in, emails, isolation, headers, offline and data move verified on the real domain. Real iPhone/Safari deferred. Record: [docs/HOSTING-SETUP.md](docs/HOSTING-SETUP.md).
 - **1.7 Cloud workspace and robots** (2026-12-09): robots and settings saved in Neon with automatic saving, version checks, save and connection indicators, workspace switcher, copy from device / backup file, cloud backup download, sign-in-again dialog; migration 0003 on dev and production. Spec 3.7 section 31.
-- **1.8 Cover images** (2026-12-09): private Neon Object Storage bucket on dev and production, migration 0004, upload / replace / remove with preview, WebP up to 500 KB and 1600 px, 50 MB per workspace, no orphaned files, pictures in cloud backups and copies. Spec 3.8 section 32.
+- **1.8 Cover images** (2026-12-09, approved): private Neon Object Storage bucket on dev and production, migration 0004, upload / replace / remove with preview, WebP up to 500 KB and 1600 px, 50 MB per workspace, no orphaned files, pictures in cloud backups and copies. Spec 3.8 section 32.
+- **1.9 BOM with weight and cost totals** (2026-12-11): migration 0005 (`bom_items`, depth, cycle, 2,000-line and Trash rules), BOM API, `src/domain/bom.ts` roll-up rules, `src/cloud/bom.ts` store with save protections and undo, BOM tab (in-place editing, details dialog, toolbar, keyboard, phone), weight/limit and cost/budget totals on the BOM tab and Overview, backup format version 2 with BOM lines, robot duplicate, add-from-file and permanent deletion. Spec 3.10 section 33. Dev and production migrated and deployed; production registration closed.
 
 ## Next
-- **1.9** library, then 1.10 BOM, 1.11 weight and cost, then calculators. Awaiting approval of 1.8 first.
+- **1.10 Weight & Cost tab** (advanced weight and cost breakdowns, reserves, measured robot weight; not started, awaiting approval), then the calculators: drivetrain, rotary mechanism and lifter, battery and electrical, material weight, manufacturing cost. Reprioritised 2026-12-11 (spec 3.9, O19).
+- **Deferred, to revisit after the calculators:** component library (milestone 1.11; plan kept in [docs/PLAN-1.9.md](docs/PLAN-1.9.md)), purchasing and inventory, advanced revision management.
 - **Owner:** delete the Cloudflare Worker `golden-workshop-test` and the `test-api` DNS record (open since 1.5). Production registration is closed; to let a beta tester in, follow docs/HOSTING-SETUP.md.
 - Before public launch: real iPhone/Safari test; email sender (O13); renew the Cloudflare token before 2027-12-06.
 
@@ -30,6 +32,7 @@
 - CI installs Chromium without `--with-deps` (apt stalled the first run); add it back only if a library is missing.
 
 ## Outstanding
+- BOM: lines are in cloud backups only (not in This device safety copies); a robot's lines are loaded when its page opens and refreshed when the tab is shown again, not live. If adding a backup file fails part way through the lines, the robots must be deleted and the file added again. The 500-line speed check runs against a pretend service; no real iPhone/Safari test yet.
 - Cloud workspace: the server checks a picture's header, size and dimensions but does not decode it. The workspace is read-only when disconnected (by design); only the personal workspace is shown, and shared workspaces have no screens.
 - Real Safari/iPhone check of the cloud save flow and of the Safari WebP encoder is still outstanding (the encoder is tested in Chromium with WebP encoding turned off).
 - Backups are manual and unencrypted; the app cannot confirm a download was kept.

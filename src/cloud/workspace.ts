@@ -80,6 +80,21 @@ const timers = new Map<string, number>()
 let refreshing: Promise<void> | null = null
 let refreshedAt = 0
 
+/** The BOM store (src/cloud/bom.ts) joins in here, so one connection, one session and one unsaved count serve both. */
+export interface CloudHooks {
+  unsaved: () => number
+  flush: () => Promise<unknown>
+  retry: () => void
+  /** Signing out or switching person: everything held in memory goes. */
+  reset: () => void
+  /** Unsaved input is dropped but what was fetched stays. */
+  discard: () => void
+  robotRemoved: (id: string) => void
+}
+const hooks: CloudHooks[] = []
+export const joinCloud = (hook: CloudHooks) => void hooks.push(hook)
+const unsavedCount = () => pending.size + hooks.reduce((n, h) => n + h.unsaved(), 0)
+
 const listeners = new Set<() => void>()
 let snapshot: CloudSnapshot = build()
 
@@ -91,27 +106,28 @@ function build(): CloudSnapshot {
   return {
     phase, problem, workspaceId, settings, connection, sessionEnded, lastSavedAt,
     robots: [...server.values()].map(overlay),
-    unsaved: pending.size,
+    unsaved: unsavedCount(),
   }
 }
 function emit() {
   snapshot = build()
   listeners.forEach((listener) => listener())
 }
+export { emit as emitCloud }
 export const getCloud = () => snapshot
 export const subscribeCloud = (listener: () => void) => {
   listeners.add(listener)
   return () => void listeners.delete(listener)
 }
 export const useCloud = () => useSyncExternalStore(subscribeCloud, getCloud)
-export const hasUnsaved = () => pending.size > 0
+export const hasUnsaved = () => unsavedCount() > 0
 
 // ---- Talking to the service.
 const offline = () => new AccountError('OFFLINE', OFFLINE_MESSAGE)
 
 /** Records what a failure says about the connection and the session, then passes it on. */
 type CallOptions = NonNullable<Parameters<typeof authed>[1]>
-async function api<T>(path: string, options: CallOptions = {}): Promise<T> {
+export async function api<T>(path: string, options: CallOptions = {}): Promise<T> {
   try {
     const result = await authed<T>(path, options)
     if (connection !== 'online' || sessionEnded) {
@@ -135,14 +151,14 @@ async function api<T>(path: string, options: CallOptions = {}): Promise<T> {
   }
 }
 
-function writable() {
+export function writable() {
   if (connection === 'disconnected') throw offline()
   if (!workspaceId) throw new AccountError('OFFLINE', 'The cloud workspace is not open.')
   return workspaceId
 }
 export const canEdit = (s: CloudSnapshot) => s.phase === 'ready' && s.connection === 'online' && !s.sessionEnded
 
-function reasonFor(error: unknown): string {
+export function reasonFor(error: unknown): string {
   if (error instanceof AccountError && SESSION_CODES.includes(error.code)) return 'Your session has ended. Sign in again and this will be saved.'
   return error instanceof Error ? error.message : 'Not saved.'
 }
@@ -200,11 +216,17 @@ async function doRefresh() {
   emit()
 }
 
+/** A save by the BOM store counts as the workspace's last save. */
+export function markSaved() {
+  lastSavedAt = new Date().toISOString()
+}
+
 export function resetCloud() {
   for (const timer of timers.values()) window.clearTimeout(timer)
   timers.clear(); chains.clear(); own.clear(); madeHere.clear(); server.clear(); pending.clear(); pictures.clear()
   phase = 'idle'; problem = ''; workspaceId = null; settings = null; settingsVersion = 0
   connection = 'online'; sessionEnded = false; lastSavedAt = null; refreshedAt = 0
+  hooks.forEach((h) => h.reset())
   emit()
 }
 
@@ -332,10 +354,11 @@ export function flush(id: string): Promise<void> {
   })
 }
 
-export const flushAll = () => Promise.all([...pending.keys()].map(flush)).then(() => undefined)
+export const flushAll = () => Promise.all([...[...pending.keys()].map(flush), ...hooks.map((h) => h.flush())]).then(() => undefined)
 
 /** Sends again what failed: after signing in again, when the connection returns, or on request. */
 export function retryAll() {
+  hooks.forEach((h) => h.retry())
   for (const [id, p] of pending) {
     if (p.state === 'failed') {
       p.state = 'unsaved'
@@ -350,6 +373,7 @@ export function discardUnsaved() {
   for (const timer of timers.values()) window.clearTimeout(timer)
   timers.clear()
   pending.clear()
+  hooks.forEach((h) => h.discard())
   emit()
 }
 
@@ -376,7 +400,7 @@ const pictures = new Map<string, Promise<ArrayBuffer>>()
 const RETRY_MS = 15_000
 
 /** Many pictures in a row (a backup, a copy) can meet the request limit: wait and carry on. */
-async function patiently<T>(call: () => Promise<T>): Promise<T> {
+export async function patiently<T>(call: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await call()
@@ -462,6 +486,7 @@ export function deleteRobotForever(id: string): Promise<void> {
     }
     server.delete(id)
     pending.delete(id)
+    hooks.forEach((h) => h.robotRemoved(id))
     emit()
   })
 }
@@ -524,7 +549,7 @@ export function startCloud() {
   started = true
   setSignInGuard((email) => {
     const known = readIdentity()
-    if (pending.size > 0 && known && known.email.toLowerCase() !== email.toLowerCase())
+    if (unsavedCount() > 0 && known && known.email.toLowerCase() !== email.toLowerCase())
       throw new AccountError('REFUSED', `Some changes in My workshop are not saved yet. Sign in as ${known.email} to save them, or discard them first.`)
   })
   subscribeAccount(() => {
@@ -566,7 +591,7 @@ export function startCloud() {
   })
   window.addEventListener('pagehide', () => void flushAll())
   window.addEventListener('beforeunload', (event) => {
-    if (pending.size > 0) event.preventDefault()
+    if (unsavedCount() > 0) event.preventDefault()
   })
 }
 

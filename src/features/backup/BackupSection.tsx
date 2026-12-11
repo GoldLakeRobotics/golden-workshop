@@ -170,7 +170,8 @@ export function BackupSection({ onThemeChange }: { onThemeChange: (theme: ThemeP
           onRestored={() => {
             setPending(null)
             setProblem('')
-            setMessage('Workspace restored.')
+            const lost = pending.file.data.bomItems.length
+            setMessage(`Workspace restored.${lost ? ` ${lost} BOM ${lost === 1 ? 'line was' : 'lines were'} not restored: this device cannot hold BOM lines.` : ''}`)
           }}
         />
       )}

@@ -1,12 +1,13 @@
 // The .gworkshop file format (SPECIFICATION.md section 13). Pure: parsing and checking only.
 import { z } from 'zod'
+import { MAX_DEPTH, MAX_LINES, Tree, lineSchema, type BomLine } from './bom'
 import { MAX_IMAGE_BYTES, sniffImageType } from './image'
 import { robotSchema } from './robot'
 import { LENGTH_UNITS, MASS_UNITS } from './units'
 
 export const BACKUP_FORMAT = 'golden-workshop/workspace'
-/** Raise this when the shape changes, and convert older files in parseBackup. */
-export const BACKUP_VERSION = 1
+/** Raise this when the shape changes, and convert older files in parseBackup. Version 2 added BOM lines. */
+export const BACKUP_VERSION = 2
 export const MAX_BACKUP_BYTES = 256 * 1024 * 1024
 
 const weightClassSchema = z.strictObject({ id: z.string().min(1), name: z.string().min(1), limitKg: z.number().positive() })
@@ -32,7 +33,8 @@ const imageSchema = z.strictObject({
 
 const fileSchema = z.strictObject({
   format: z.literal(BACKUP_FORMAT),
-  formatVersion: z.literal(BACKUP_VERSION),
+  // Files from version 1 have no BOM lines and open as before.
+  formatVersion: z.union([z.literal(1), z.literal(2)]),
   appVersion: z.string(),
   exportedAt: z.iso.datetime(),
   data: z.strictObject({
@@ -40,6 +42,7 @@ const fileSchema = z.strictObject({
     settings: backupSettingsSchema,
     theme: z.enum(['system', 'light', 'dark']),
     images: z.array(imageSchema),
+    bomItems: z.array(lineSchema.strict()).default([]),
   }),
 })
 export type BackupFile = z.infer<typeof fileSchema>
@@ -60,6 +63,24 @@ export function fromBase64(data: string): ArrayBuffer {
   return view.buffer
 }
 
+/** Every line belongs to a robot of the file, hangs from a line of the same robot, and nothing loops or runs too deep. */
+function checkLines(lines: BomLine[], robotIds: Set<string>) {
+  const byRobot = new Map<string, BomLine[]>()
+  for (const line of lines) {
+    if (!robotIds.has(line.robotId)) throw new BackupError(`The BOM line “${line.name}” belongs to a robot that is not in the backup.`)
+    byRobot.set(line.robotId, [...(byRobot.get(line.robotId) ?? []), line])
+  }
+  for (const list of byRobot.values()) {
+    if (list.length > MAX_LINES) throw new BackupError(`A robot in the backup has more than ${MAX_LINES} BOM lines.`)
+    const ids = new Set(list.map((l) => l.id))
+    const stray = list.find((l) => l.parentId !== null && !ids.has(l.parentId))
+    if (stray) throw new BackupError(`The BOM line “${stray.name}” hangs from a line that is not in the backup.`)
+    const tree = new Tree(list)
+    if (tree.children(null).reduce((n, root) => n + tree.subtree(root.id).length, 0) !== list.length) throw new BackupError('The BOM lines in the backup contain a loop.')
+    if (list.some((l) => tree.depth(l) > MAX_DEPTH)) throw new BackupError(`The backup nests BOM lines more than ${MAX_DEPTH} levels deep.`)
+  }
+}
+
 const duplicates = (ids: string[]) => [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))]
 
 /** Checks everything before anything is written. Throws BackupError with a message for the user. */
@@ -75,18 +96,19 @@ export function parseBackup(text: string): BackupFile {
     throw new BackupError('This is not a Golden Workshop workspace backup.')
   if (typeof envelope.formatVersion === 'number' && envelope.formatVersion > BACKUP_VERSION)
     throw new BackupError('This backup was made by a newer version of Golden Workshop. Update the app, then try again.')
-  if (envelope.formatVersion !== BACKUP_VERSION) throw new BackupError('This backup version is not supported.')
+  if (envelope.formatVersion !== 1 && envelope.formatVersion !== 2) throw new BackupError('This backup version is not supported.')
 
   const parsed = fileSchema.safeParse(raw)
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!
     throw new BackupError(`The backup is incomplete or invalid at “${issue.path.join('.')}”: ${issue.message}`)
   }
-  const { robots, settings, images } = parsed.data.data
+  const { robots, settings, images, bomItems } = parsed.data.data
 
   for (const [kind, ids] of [
     ['robot', robots.map((r) => r.id)],
     ['image', images.map((i) => i.id)],
+    ['BOM line', bomItems.map((l) => l.id)],
     ['weight class', (settings.weightClasses ?? []).map((c) => c.id)],
   ] as const) {
     const repeated = duplicates(ids)
@@ -96,6 +118,8 @@ export function parseBackup(text: string): BackupFile {
   const imageIds = new Set(images.map((i) => i.id))
   const orphan = robots.find((r) => r.coverImageId !== null && !imageIds.has(r.coverImageId))
   if (orphan) throw new BackupError(`The cover image for “${orphan.name}” is missing from the backup.`)
+
+  checkLines(bomItems, new Set(robots.map((r) => r.id)))
 
   for (const image of images) {
     const bytes = fromBase64(image.data)

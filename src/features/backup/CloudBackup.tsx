@@ -1,5 +1,6 @@
 import { readPreference } from '../../app/theme'
 import { AccountError } from '../../cloud/errors'
+import { allBomLines } from '../../cloud/bom'
 import { coverBytes, getCloud, refresh } from '../../cloud/workspace'
 import { useAction } from '../../components/useAction'
 import { BACKUP_FORMAT, BACKUP_VERSION, backupFileName, toBase64, type BackupFile } from '../../domain/backup'
@@ -14,6 +15,7 @@ export async function cloudBackup(): Promise<{ file: BackupFile; missing: number
   await refresh()
   const { robots, settings, phase } = getCloud()
   if (phase !== 'ready' || !settings) throw new Error('My workshop could not be read, so no backup was made.')
+  const bomItems = await allBomLines()
   const images: BackupFile['data']['images'] = []
   const kept = new Set<string>()
   let missing = 0
@@ -43,6 +45,7 @@ export async function cloudBackup(): Promise<{ file: BackupFile; missing: number
       settings: { ...settings },
       theme: readPreference(),
       images,
+      bomItems: bomItems.filter((l) => robots.some((r) => r.id === l.robotId)),
     },
   }
   return { file, missing }

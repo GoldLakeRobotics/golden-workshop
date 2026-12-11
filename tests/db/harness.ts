@@ -39,21 +39,22 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   // The role is shared by every database in the cluster, so it is set up once, under a lock, with a password that is the
   // same for every test file in a run. Letters and digits only, so it can sit inside quotes.
   const password = createHash('sha256').update(`${adminUrl}|golden-workshop-test`).digest('hex').slice(0, 40)
+  // Migrations also change the shared roles (ALTER ROLE, GRANT), and two at once fail with "tuple concurrently updated",
+  // so the lock is held until this file's database is migrated.
   await admin.query('SELECT pg_advisory_lock(7_201_502)')
+  const ownerUrl = withDatabase(adminUrl!, name)
+  const owner = new pg.Client({ connectionString: ownerUrl })
   try {
     for (const role of ['app_api', 'app_deleter']) {
       await admin.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN CREATE ROLE ${role} NOLOGIN; END IF; END $$`)
       await admin.query(`ALTER ROLE ${role} LOGIN PASSWORD '${password}'`)
     }
     await admin.query(`CREATE DATABASE ${name}`)
+    await owner.connect()
+    await migrate(owner)
   } finally {
     await admin.query('SELECT pg_advisory_unlock(7_201_502)')
   }
-
-  const ownerUrl = withDatabase(adminUrl!, name)
-  const owner = new pg.Client({ connectionString: ownerUrl })
-  await owner.connect()
-  await migrate(owner)
 
   const apiUrl = new URL(ownerUrl)
   apiUrl.username = 'app_api'

@@ -5,6 +5,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import type pg from 'pg'
 import { z } from 'zod'
+import { bomRoutes } from './bom.ts'
 import { imageRoutes, tidyStorage } from './images.ts'
 import { robotRoutes, units } from './robots.ts'
 import type { Storage } from './storage.ts'
@@ -240,6 +241,7 @@ export function createApp({ db, verify, origins, authBaseUrl, registrationOpen, 
   })
 
   robotRoutes({ app, run, body, Fail, tidy, maxImport: 100 })
+  bomRoutes({ app, run, body, Fail })
   imageRoutes({ app, run, Fail, storage, tidy, limitUploads: (user) => limit(`upload:${user}`, LIMIT.uploads) })
 
   app.notFound((c) => c.json({ error: 'Not found.', code: 'NOT_FOUND' }, 404))

@@ -17,6 +17,7 @@ export function App() {
           <Route index element={<RobotsPage />} />
           <Route path="robots/:id" element={<Workspace tab="overview" />} />
           <Route path="robots/:id/notes" element={<Workspace tab="notes" />} />
+          <Route path="robots/:id/bom" element={<Workspace tab="bom" />} />
           <Route path="account" element={<AccountPage />} />
           <Route path="account/reset" element={<ResetPage />} />
           <Route path="settings" element={<Settings theme={theme} onThemeChange={setTheme} />} />

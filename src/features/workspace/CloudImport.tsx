@@ -1,11 +1,13 @@
 // Copies robots into the cloud workspace from this device or a backup file, only when the person asks (specification section 24).
 import { useState } from 'react'
-import { getCloud, importRobots, uploadCover, type ImportResult } from '../../cloud/workspace'
+import { addBomLines } from '../../cloud/bom'
+import { getCloud, importRobots, reasonFor, uploadCover, type ImportResult } from '../../cloud/workspace'
 import { Dialog } from '../../components/Dialog'
 import { useAction } from '../../components/useAction'
 import { db } from '../../data/db'
 import { readSettings } from '../../data/settings'
 import { fromBase64, MAX_BACKUP_BYTES, parseBackup, type BackupSettings } from '../../domain/backup'
+import type { BomLine } from '../../domain/bom'
 import type { Robot } from '../../domain/robot'
 import type { Settings } from '../../domain/settings'
 import { downloadBackup } from '../backup/download'
@@ -18,6 +20,8 @@ interface Source {
   label: string
   robots: Robot[]
   settings: BackupSettings
+  /** BOM lines of the robots (only backup files have them). */
+  bomItems: BomLine[]
   /** The robot's cover picture, if the source has it. */
   picture: (imageId: string) => Promise<{ bytes: ArrayBuffer; type: string } | undefined>
 }
@@ -49,7 +53,7 @@ function ImportDialog({ source, robotCount, onClose }: { source: Source; robotCo
   const usable = candidates.filter((r) => UUID.test(r.id))
   const [chosen, setChosen] = useState(() => new Set(usable.map((r) => r.id)))
   const [withSettings, setWithSettings] = useState(false)
-  const [result, setResult] = useState<(ImportResult & { added: number; failed: string[] }) | null>(null)
+  const [result, setResult] = useState<(ImportResult & { added: number; failed: string[]; lines: number; linesProblem: string }) | null>(null)
   const [busy, setBusy] = useState(false)
   const [backedUp, setBackedUp] = useState('')
   const { run, alert } = useAction()
@@ -62,7 +66,16 @@ function ImportDialog({ source, robotCount, onClose }: { source: Source; robotCo
     await run(async () => {
       const selected = usable.filter((r) => chosen.has(r.id))
       const copied = await importRobots(selected, { settings: withSettings ? (source.settings as Partial<Settings>) : undefined })
-      setResult({ ...copied, ...(await copyPictures(selected, source.picture)) })
+      // Lines go only with robots that were just added: a robot that was already there keeps its own BOM.
+      const fresh = new Set(selected.filter((r) => !copied.skipped.includes(r.id)).map((r) => r.id))
+      const lines = source.bomItems.filter((l) => fresh.has(l.robotId))
+      let linesProblem = ''
+      try {
+        await addBomLines(lines)
+      } catch (error) {
+        linesProblem = reasonFor(error)
+      }
+      setResult({ ...copied, ...(await copyPictures(selected, source.picture)), lines: linesProblem ? 0 : lines.length, linesProblem })
     })
     setBusy(false)
   }
@@ -75,7 +88,13 @@ function ImportDialog({ source, robotCount, onClose }: { source: Source; robotCo
             Copied {result.copied} {result.copied === 1 ? 'robot' : 'robots'} to My workshop.
             {result.skipped.length > 0 && ` Skipped ${result.skipped.length} that ${result.skipped.length === 1 ? 'was' : 'were'} already there: ${result.skipped.map((id) => names.get(id) ?? id).join(', ')}.`}
             {result.added > 0 && ` Added ${result.added} cover ${result.added === 1 ? 'picture' : 'pictures'}.`}
+            {result.lines > 0 && ` Added ${result.lines} BOM ${result.lines === 1 ? 'line' : 'lines'}.`}
           </p>
+          {result.linesProblem && (
+            <p role="alert" className="error mb-2">
+              The robots were copied, but their BOM lines were not all added: {result.linesProblem} To try again, move those robots to Trash, delete them there, and add the file again.
+            </p>
+          )}
           {result.failed.length > 0 && (
             <div role="alert" className="error mb-2">
               <p>Some pictures were not added. Run the same copy again to retry.</p>
@@ -158,7 +177,7 @@ export function CloudImport({ robotCount }: { robotCount: number }) {
   const fromDevice = async () => {
     setProblem('')
     const [robots, settings] = await Promise.all([db.robots.toArray(), readSettings()])
-    setSource({ from: 'device', label: 'These robots are in this browser', robots, settings, picture: (id) => db.images.get(id) })
+    setSource({ from: 'device', label: 'These robots are in this browser', robots, settings, bomItems: [], picture: (id) => db.images.get(id) })
   }
   const fromFile = async (file: File) => {
     setProblem('')
@@ -170,6 +189,7 @@ export function CloudImport({ robotCount }: { robotCount: number }) {
         label: `${file.name} was made ${new Date(backup.exportedAt).toLocaleDateString()}`,
         robots: backup.data.robots,
         settings: backup.data.settings,
+        bomItems: backup.data.bomItems,
         picture: async (id) => {
           const image = backup.data.images.find((i) => i.id === id)
           return image && { bytes: fromBase64(image.data), type: image.type }

@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useSyncExternalStore } from 'react'
 import { useAccount } from '../../cloud/account'
 import { cloudEnabled } from '../../cloud/config'
+import { copyBom } from '../../cloud/bom'
 import * as cloud from '../../cloud/workspace'
 import * as device from '../../data/robots'
 import { db } from '../../data/db'
@@ -91,7 +92,15 @@ export function useWorkspace(): Workspace {
     archive: (id, archived) => cloud.save(id, { archivedAt: archived ? now() : null }),
     trash: (id) => cloud.save(id, { deletedAt: now() }),
     restore: (id) => cloud.save(id, { deletedAt: null }),
-    duplicate: (id) => cloud.duplicateRobot(id),
+    duplicate: async (id) => {
+      const copy = await cloud.duplicateRobot(id)
+      try {
+        await copyBom(id, copy)
+      } catch (error) {
+        throw new Error(`The copy was made without its BOM. ${cloud.reasonFor(error)}`, { cause: error })
+      }
+      return copy
+    },
     deleteForever: (id) => cloud.deleteRobotForever(id),
     saveSettings: (changes) => cloud.saveSettings(changes),
   }

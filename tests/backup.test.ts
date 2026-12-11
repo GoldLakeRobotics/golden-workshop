@@ -6,6 +6,7 @@ import { createDb, openDb, type WorkshopDb } from '../src/data/db'
 import type { StoredImage } from '../src/data/images'
 import { deleteRobotForever, duplicateRobot, setCover, trashRobot, updateRobot } from '../src/data/robots'
 import { backupFileName, BackupError, needsBackupReminder, parseBackup, toBase64, type BackupFile } from '../src/domain/backup'
+import { newLine } from '../src/domain/bom'
 import { fitWithin, sniffImageType } from '../src/domain/image'
 import { V2_ROBOT } from './fixtures-v2'
 
@@ -90,7 +91,7 @@ describe('invalid files', () => {
   })
 
   it('rejects unsupported versions', async () => {
-    rejects(await changed((f) => (f.formatVersion = 2)), /newer version/)
+    rejects(await changed((f) => (f.formatVersion = 3)), /newer version/)
     rejects(await changed((f) => (f.formatVersion = 0)), /not supported/)
     rejects(await changed((f) => delete f.formatVersion), /not supported/)
   })
@@ -205,5 +206,46 @@ describe('helpers', () => {
     expect(fitWithin(800, 600, 1600)).toEqual({ width: 800, height: 600 })
     expect(sniffImageType(png(1))).toBe('image/png')
     expect(sniffImageType(new ArrayBuffer(2))).toBeNull()
+  })
+})
+
+describe('BOM lines in a backup (format version 2)', () => {
+  const at = (n: number) => ({ ...newLine(V2_ROBOT.id, `Line ${n}`, null, n), id: `line-${n}` })
+  const withLines = async (lines: object[], change: (f: { formatVersion?: number; data: { bomItems?: unknown } }) => void = () => undefined) => {
+    const file = JSON.parse(text(await exportWorkspace('system', await populated())))
+    file.data.bomItems = lines
+    change(file)
+    return text(file)
+  }
+
+  it('is written as version 2, and a device workspace has no lines', async () => {
+    const file = await exportWorkspace('system', await populated())
+    expect(file.formatVersion).toBe(2)
+    expect(file.data.bomItems).toEqual([])
+  })
+
+  it('opens a version 1 file, which has no BOM lines', async () => {
+    const old = JSON.parse(text(await exportWorkspace('system', await populated())))
+    old.formatVersion = 1
+    delete old.data.bomItems
+    expect(parseBackup(text(old)).data.bomItems).toEqual([])
+  })
+
+  it('keeps lines exactly, including nested ones', async () => {
+    const parent = at(1)
+    const child = { ...at(2), parentId: parent.id, quantity: 2.5, price: { minor: 1999, currency: 'EUR' }, attributes: [{ name: 'KV', type: 'number', value: 1900, unit: '' }] }
+    expect(parseBackup(await withLines([parent, child])).data.bomItems).toEqual([parent, child])
+  })
+
+  it('rejects lines that point nowhere, repeat, loop or run too deep, naming the problem', async () => {
+    const bad = async (lines: object[]) => parseBackup(await withLines(lines))
+    await expect(bad([{ ...at(1), robotId: 'nobody' }])).rejects.toThrow(/robot that is not in the backup/)
+    await expect(bad([{ ...at(1), parentId: 'missing' }])).rejects.toThrow(/not in the backup/)
+    await expect(bad([at(1), at(1)])).rejects.toThrow(/repeats a BOM line ID/)
+    await expect(bad([{ ...at(1), parentId: 'line-2' }, { ...at(2), parentId: 'line-1' }])).rejects.toThrow(/loop/)
+    const chain = Array.from({ length: 11 }, (_, i) => ({ ...at(i + 1), parentId: i ? `line-${i}` : null }))
+    await expect(bad(chain)).rejects.toThrow(/levels deep/)
+    await expect(bad([{ ...at(1), quantity: 0 }])).rejects.toThrow(/data\.bomItems\.0\.quantity/)
+    await expect(bad([{ ...at(1), extra: true }])).rejects.toThrow(/data\.bomItems/)
   })
 })

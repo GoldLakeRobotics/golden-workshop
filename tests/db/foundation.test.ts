@@ -40,7 +40,7 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
 
   it('applies each migration once', async () => {
     expect(await migrate(db.owner)).toEqual([])
-    expect((await db.owner.query('SELECT name FROM app.migrations')).rows.map((r) => r.name)).toEqual(['0001_foundation.sql', '0002_accounts.sql', '0003_cloud_robots.sql', '0004_cover_images.sql'])
+    expect((await db.owner.query('SELECT name FROM app.migrations')).rows.map((r) => r.name)).toEqual(['0001_foundation.sql', '0002_accounts.sql', '0003_cloud_robots.sql', '0004_cover_images.sql', '0005_bom.sql'])
   })
 
   describe('E1: users cannot reach each other\'s rows', () => {
@@ -267,7 +267,7 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
           WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'`,
       )).rows
       expect(tables.map((t) => t.name).sort()).toEqual([
-        'app.deletion_queue', 'app.images', 'app.migrations', 'app.profiles', 'app.rate_limits', 'app.robots', 'app.storage_deletions', 'app.workspace_members', 'app.workspace_settings', 'app.workspaces',
+        'app.bom_items', 'app.deletion_queue', 'app.images', 'app.migrations', 'app.profiles', 'app.rate_limits', 'app.robots', 'app.storage_deletions', 'app.workspace_members', 'app.workspace_settings', 'app.workspaces',
       ])
       for (const table of tables) expect({ name: table.name, enabled: table.enabled, forced: table.forced }).toEqual({ name: table.name, enabled: true, forced: true })
     })
@@ -277,7 +277,7 @@ describe.skipIf(!hasDatabase)('database foundation', () => {
         `SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee = 'app_api' AND table_schema = 'app' ORDER BY 1, 2`,
       )).rows.map((r) => `${r.table_name}:${r.privilege_type}`)
       expect(grants).toEqual([
-        'images:DELETE', 'images:SELECT', 'profiles:SELECT', 'robots:DELETE', 'robots:SELECT', 'workspace_members:SELECT', 'workspace_settings:SELECT', 'workspaces:SELECT',
+        'bom_items:DELETE', 'bom_items:SELECT', 'images:DELETE', 'images:SELECT', 'profiles:SELECT', 'robots:DELETE', 'robots:SELECT', 'workspace_members:SELECT', 'workspace_settings:SELECT', 'workspaces:SELECT',
       ])
       const anyone = (await db.owner.query(`SELECT count(*)::int AS n FROM information_schema.role_table_grants WHERE grantee = 'PUBLIC' AND table_schema = 'app'`)).rows[0].n
       expect(anyone).toBe(0)

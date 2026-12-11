@@ -13,6 +13,8 @@ import { CoverDialog } from './cover'
 import { Unavailable } from '../workspace/Unavailable'
 import { useWorkspace, type RobotRow } from '../workspace/useWorkspace'
 import { CloudNotes, Notes } from './Notes'
+import { BomHeadlines } from '../bom/Headlines'
+import { BomTab } from '../bom/BomTab'
 import { RobotForm } from './RobotForm'
 
 /** Read-only headlines. Totals join it when the BOM exists (SPECIFICATION.md section 11). */
@@ -47,6 +49,7 @@ function Overview({ robot, settings, cloud }: { robot: Robot; settings: Settings
         )}
       </dl>
       {robot.description && <p className="mt-4 whitespace-pre-wrap">{robot.description}</p>}
+      {cloud && settings && <BomHeadlines robot={robot} settings={settings} />}
     </>
   )
 }
@@ -56,7 +59,7 @@ function changedFields(before: Robot, input: RobotInput): Partial<RobotInput> {
   return Object.fromEntries(Object.entries(input).filter(([key, value]) => !same(value, before[key as keyof Robot])))
 }
 
-export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
+export function Workspace({ tab }: { tab: 'overview' | 'notes' | 'bom' }) {
   const { id = '' } = useParams()
   const ws = useWorkspace()
   const { settings, canEdit } = ws
@@ -124,11 +127,20 @@ export function Workspace({ tab }: { tab: 'overview' | 'notes' }) {
             <NavLink className="tab" to={`/robots/${robot.id}`} end>
               Overview
             </NavLink>
+            <NavLink className="tab" to={`/robots/${robot.id}/bom`}>
+              BOM
+            </NavLink>
             <NavLink className="tab" to={`/robots/${robot.id}/notes`}>
               Notes
             </NavLink>
           </nav>
-          {tab === 'notes' ? (
+          {tab === 'bom' ? (
+            ws.mode === 'cloud' ? (
+              <BomTab key={robot.id} robot={robot} settings={settings} canEdit={canEdit} />
+            ) : (
+              <p className="notice">The BOM is part of My workshop, which is stored in your account. Choose My workshop in the Workspace list in the sidebar to use it. Robots on this device keep their notes and details as before.</p>
+            )
+          ) : tab === 'notes' ? (
             ws.mode === 'cloud' ? <CloudNotes key={robot.id} robot={robot} /> : <Notes key={robot.id} robotId={robot.id} saved={robot.notes} />
           ) : <Overview robot={robot} settings={settings} cloud={ws.mode === 'cloud'} />}
         </>
